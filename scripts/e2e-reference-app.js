@@ -742,7 +742,8 @@ async function runDevCommandSession({
           stdoutBuf.includes("Dev server running (PID:")
         );
       },
-      15000,
+      // Post-fix 1.2.1 measured startup: 744ms direct, 2351ms warm npx, 18141ms cold npx (incl. AV scan).
+      25000,
       100,
       `npx wavical ${subcommand} startup`
     );

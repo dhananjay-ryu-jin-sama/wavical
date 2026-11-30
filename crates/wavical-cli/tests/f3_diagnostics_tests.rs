@@ -294,7 +294,9 @@ fn dev_startup_line_and_diagnostic_forwarding_dedup_and_rate_limit() {
             webview_ms: 440,
         },
     );
-    assert!(timed_line.contains("startup=850ms (cli=150ms, config=140ms, shell=120ms, webview=440ms)"));
+    assert!(
+        timed_line.contains("startup=850ms (cli=150ms, config=140ms, shell=120ms, webview=440ms)")
+    );
 
     // 2. Burst test via `wavical dev-ultra-safe`: startup line + all 4 event types + dedup [x3] + query stripping + 500-char limit
     let proj_burst = temp.path().join("proj-burst");
