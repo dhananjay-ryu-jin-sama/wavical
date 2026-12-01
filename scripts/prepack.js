@@ -170,10 +170,17 @@ function prepack({
   verifyPackageFn = verifyPackageDir,
 } = {}) {
   if (npmCommand === "publish") {
-    throw new Error(
-      'Refusing to rebuild during "npm publish". Build once with "npm pack", run A10 on that .tgz, and then publish with "npm publish <that>.tgz".'
+    console.log(
+      "npm publish detected: skipping rebuild in prepack to preserve A10-audited binaries; running strict verification..."
     );
-  }
+    verifyPackageFn({
+      packageDir: rootDir,
+      allowDirty: false,
+      writeChecksums: false,
+      strict: true,
+    });
+    return;
+   }
 
   if (strict && allowDirty) {
     throw new Error(

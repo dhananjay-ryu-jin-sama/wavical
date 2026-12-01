@@ -1,12 +1,13 @@
 {
   "version": "1.2.1",
   "tarball": "wavical-1.2.1.tgz",
-  "tarballBytes": 12425236,
-  "tarballSha256": "7ddde3d6bdd32f4fe33441c2eedee04142ce50db97da3e5586c680809706ecc1",
-  "dirtyCandidate": true,
+  "tarballBytes": 12425259,
+  "tarballSha256": "af4d9141b03687d8882bc41f789cc7f805bbd2f367262e4ddb59d5b54fd0d804",
+  "buildCommit": "678d849",
+  "dirtyCandidate": false,
   "binaries": {
-    "wavical.exe": "92cbd3f26877f09bae783853577eb793c7de45b4b5dc1e7e64cdb6bb892cf3af",
-    "wavical-shell.exe": "e5878c096bc4eebe7672501581168ebd2c591c9d824c30785164697679880721",
-    "wavical-shell-dev.exe": "4fdd56a60cce6a09e511fb86863dc831abfa3fa6d33efc3e90f23d7d221e24c1"
+    "wavical.exe": "c2fca0f885fff61e43e2fc56e9b8379d7320f9594b02b90efa1f88893a3a67fe",
+    "wavical-shell.exe": "00baf2bacefdae5abb97c41e98a76e7b6d842dff1a6ec369141788a71451083f",
+    "wavical-shell-dev.exe": "ecdf569b9df5429cba7ed36896619856009576e27b23b9c1d80114a1fa5d6144"
   }
 }

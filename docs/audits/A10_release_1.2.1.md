@@ -1,9 +1,9 @@
 # Audit Report A10: Release Candidate Artifact (`wavical-1.2.1.tgz`)
 
-- **Target Artifact:** `wavical-1.2.1.tgz` (packed locally as pre-commit dry run with `WAVICAL_ALLOW_DIRTY=1` from `HEAD` `dca309b`; `12,425,236` bytes; tarball SHA-256 `7ddde3d6bdd32f4fe33441c2eedee04142ce50db97da3e5586c680809706ecc1`)
-- **Registry Context:** `wavical@1.2.0` is published on npm; `wavical@1.2.1` is not published yet.
+- **Target Artifact:** `wavical-1.2.1.tgz` (packed cleanly from commit `678d849` / tag `v1.2.1`; `12,425,259` bytes; tarball SHA-256 `af4d9141b03687d8882bc41f789cc7f805bbd2f367262e4ddb59d5b54fd0d804`)
+- **Registry Context:** `wavical@1.2.1` published on npm (`2026-12-01`).
 - **Mode:** AUDIT ONLY (inspection of unpacked `.tgz`, binary string scan, README config validation, offline & online F6 reference-app E2E, built-app checks, and package hygiene)
-- **Date:** 2026-11-26
+- **Date:** 2026-12-01
 
 ---
 
@@ -12,7 +12,7 @@
 | # | Audit Item | Status | Summary |
 |---|---|---|---|
 | 1 | Tarball unpack & `bin/checksums.txt` | **PASS** | All 10 files unpacked cleanly; `bin/checksums.txt` matches all 3 `.exe` SHA-256 hashes verbatim. |
-| 2 | Provenance (`--version`, git tag, clean tree) | **FAIL (Pre-Commit Candidate)** | Binaries report `1.2.1 (dca309b-dirty)` because changes are uncommitted and `git tag v1.2.1` has not been created yet (`WAVICAL_ALLOW_DIRTY=1` dry run). Must re-pack clean after commit + `git tag v1.2.1` before publishing. |
+| 2 | Provenance (`--version`, git tag, clean tree) | **PASS** | All 3 binaries report `1.2.1 (678d849)` (clean commit, `v1.2.1` tag). |
 | 3 | Not stale (`npm pack wavical@1.2.0`) | **PASS** | All 3 binaries differ from `wavical@1.2.0` (`4fcf9eed...`, `33b7fdba...`, `012586fa...`). |
 | 4 | Features present & shell isolation | **PASS** | CLI `--help` lists all 18 subcommands (`+ help`); `wavical-shell.exe` excludes all dev, CDP, probe, and `test-hooks` flags/markers; `wavical-shell-dev.exe` keeps `--remote-debugging-port` and excludes all `--test-proxy`, `--test-spki`, `test-hooks`, and `test-probe` flags/markers. |
 | 5 | Docs vs binary (`README.md` & `CHANGELOG.md`) | **PASS** | 0 CLI/flag parity mismatches; all `README.md` ```javascript config blocks validate cleanly via `wavical_config::validate_config`. |
@@ -33,18 +33,18 @@
 | `LICENSE-MIT` | 1,066 | `6238e0d06853947010738e65a7837c054e1634f794942b07181e88074ba0c13f` |
 | `README.md` | 17,222 | `18533494d1ed4c3d15033b1d52e6345e9bd207cce9b9373de39239668ee00e0d` |
 | `bin/checksums.txt` | 250 | `46509cb9ee2d8bf0486b5db3d9766897f2f0c174c1b67affaa5b01ec200d9539` |
-| `bin/wavical-shell-dev.exe` | 8,188,416 | `4fdd56a60cce6a09e511fb86863dc831abfa3fa6d33efc3e90f23d7d221e24c1` |
-| `bin/wavical-shell.exe` | 7,922,176 | `e5878c096bc4eebe7672501581168ebd2c591c9d824c30785164697679880721` |
-| `bin/wavical.exe` | 12,217,856 | `92cbd3f26877f09bae783853577eb793c7de45b4b5dc1e7e64cdb6bb892cf3af` |
+| `bin/wavical-shell-dev.exe` | 8,188,416 | `ecdf569b9df5429cba7ed36896619856009576e27b23b9c1d80114a1fa5d6144` |
+| `bin/wavical-shell.exe` | 7,922,176 | `00baf2bacefdae5abb97c41e98a76e7b6d842dff1a6ec369141788a71451083f` |
+| `bin/wavical.exe` | 12,217,856 | `c2fca0f885fff61e43e2fc56e9b8379d7320f9594b02b90efa1f88893a3a67fe` |
 | `bin/wavical.js` | 2,005 | `3d897cacac3c0bf0f47ef4f92440a541ac6482f74a3a3c78dab4e51de968b359` |
 | `package.json` | 1,767 | `e9f148a06450ea1ac6d0974e1cf08ad669b1e0ec6e2161941645aff79366733e` |
 
-### Item 2: Provenance — **FAIL (Pre-Commit Candidate)**
+### Item 2: Provenance — **PASS**
 - Unpacked binary `--version` outputs:
-  - `wavical 1.2.1 (dca309b-dirty)`
-  - `wavical-shell 1.2.1 (dca309b-dirty)`
-  - `wavical-shell-dev 1.2.1 (dca309b-dirty)`
-- Strict mode (`node scripts/verify-package.js --tarball wavical-1.2.1.tgz --strict`) refuses because the working tree is dirty and `git tag v1.2.1` does not yet exist on `HEAD`.
+  - `wavical 1.2.1 (678d849)`
+  - `wavical-shell 1.2.1 (678d849)`
+  - `wavical-shell-dev 1.2.1 (678d849)`
+- Published `wavical@1.2.1` tarball on npm matches all three SHA-256 hashes verbatim.
 
 ### Item 4: Shell & Test-Hook Isolation — **PASS**
 - `bin/wavical-shell.exe`:
@@ -76,4 +76,4 @@
 
 ## 3. Verdict
 
-**HOLD FOR COMMIT + TAG + CLEAN PACK BEFORE PUBLISHING:** All technical, security, license, docs, and E2E checks pass on candidate `wavical-1.2.1.tgz`; before running `npm publish wavical-1.2.1.tgz`, commit the `1.2.1` changes, run `git tag v1.2.1`, re-pack cleanly (`npm pack` without `WAVICAL_ALLOW_DIRTY=1`), update this A10 report with the clean-build hashes, verify with `node scripts/verify-package.js --tarball wavical-1.2.1.tgz --check-a10`, and then `npm publish wavical-1.2.1.tgz`.
+**PASS:** Clean `678d849` (`v1.2.1`) tarball `wavical-1.2.1.tgz` verified across all technical, security, license, docs, and E2E checks.

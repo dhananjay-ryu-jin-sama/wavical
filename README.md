@@ -26,7 +26,7 @@
 ## 📦 Installation
 
 ### Prerequisites (Windows 10/11)
-- **Node.js** `>= 14.8.0` (used to evaluate `wavical.config.js`)
+- **Node.js** `>= 14.8.0` (used to evaluate `wavical.config.js`; e.g., `winget install OpenJS.NodeJS.LTS`)
 - **Microsoft Edge WebView2 Runtime** (pre-installed on Windows 11)
 
 ### Option 1: Install via npm (Recommended)
@@ -278,8 +278,7 @@ export default {
 };
 ```
 
-> [!WARNING]
-> `wavical.config.js` is evaluated by Node.js during `wavical dev` and `wavical build`. Always inspect `wavical.config.js` before running CLI commands on untrusted third-party repositories.
+> **Warning:** `wavical.config.js` is evaluated by Node.js with your developer user permissions during `wavical dev` and `wavical build`. Always inspect `wavical.config.js` before running CLI commands on untrusted third-party repositories.
 
 ---
 
@@ -407,6 +406,20 @@ const res = await window.wavical.invoke('backend.invoke', {
 | **6** | Enterprise: structured audit logging, SBOM generation, `wavical audit`, private registries | 📋 Planned |
 
 Full breakdown: [`ROADMAP.md`](ROADMAP.md)
+
+---
+
+## 📚 Documentation
+
+- **Security Architecture & Trust Boundaries:** [`docs/SECURITY_MODEL.md`](docs/SECURITY_MODEL.md) and [`SECURITY.md`](SECURITY.md)
+- **Network Modes (`open` / `safe` / `ultra-safe`):** [`docs/NETWORK_MODES.md`](docs/NETWORK_MODES.md) and [`docs/VENDOR.md`](docs/VENDOR.md)
+- **AI Privacy & Cloud Consent:** [`docs/AI_PRIVACY.md`](docs/AI_PRIVACY.md)
+- **Backend Sandbox & Auto-Updater:** [`docs/BACKEND.md`](docs/BACKEND.md) and [`docs/UPDATER.md`](docs/UPDATER.md)
+- **Release & Publishing Pipeline:** [`docs/RELEASING.md`](docs/RELEASING.md)
+
+### AI Model Licensing
+
+Catalog GGUF models downloaded via `wavical model pull` remain subject to their respective upstream licenses (such as Apache-2.0, MIT, or model-specific terms). Application developers and organizations redistributing or deploying models bear sole responsibility for reviewing and complying with those upstream licenses. See [`docs/AI_PRIVACY.md`](docs/AI_PRIVACY.md) and [`docs/CATALOG_SOURCES.md`](docs/CATALOG_SOURCES.md) for details.
 
 ---
 

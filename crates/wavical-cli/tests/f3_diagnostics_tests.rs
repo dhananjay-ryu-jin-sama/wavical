@@ -149,6 +149,9 @@ fn main() {
         "rustc failed: {}",
         String::from_utf8_lossy(&out.stderr)
     );
+    // Pre-warm newly compiled temp binary so Windows Defender first-launch scan
+    // finishes before wavical's 5s dev-shell auth timer starts.
+    let _ = Command::new(&exe).stdin(Stdio::null()).output();
     exe
 }
 

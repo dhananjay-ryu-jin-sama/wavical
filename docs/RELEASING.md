@@ -52,31 +52,31 @@ Stable promotion is **manual only** via [`.github/workflows/release-stable.yml`]
 
 ---
 
-## 4. npm Release Flow (Build Once, Audit, Publish Tarball)
+## 4. npm Release Flow (Build Once, Audit, Publish)
 
-Wavical publishes to npm using an immutable-tarball flow so the published binaries are byte-identical to what A10 audited:
+Wavical publishes to npm using an immutable-binary flow so the published binaries are byte-identical to what A10 audited:
 
 1. **Bump & Commit:** Update `[workspace.package].version` in `Cargo.toml`, run `node scripts/sync-version.js` to sync `package.json`, add the `CHANGELOG.md` entry, and commit on `main`.
-2. **Tag the Release Commit:** Create the annotated/lightweight tag on `HEAD` before packing:
-   ```powershell
-   git tag v<version>
-   ```
-3. **Build Once with `npm pack`:**
+2. **Build Once with `npm pack`:**
    ```powershell
    npm pack
    ```
    `scripts/prepack.js` builds `wavical.exe`, `wavical-shell.exe` (no dev/test features), and `wavical-shell-dev.exe` (`dev-shell` feature only; never `test-hooks` or `test-probe`), runs `scripts/verify-package.js`, writes `bin/checksums.txt`, and produces `wavical-<version>.tgz`.
-4. **Audit That Exact `.tgz` (A10):** Run the independent A10 release audit against `wavical-<version>.tgz` and record the verified SHA-256 hashes in `docs/audits/A10_release_<version>.md` (and optional `docs/audits/A10_release_<version>.json`).
+3. **Audit That Exact `.tgz` (A10):** Run the independent A10 release audit against `wavical-<version>.tgz`, record the verified SHA-256 hashes (and `"buildCommit"`) in `docs/audits/A10_release_<version>.md` and `docs/audits/A10_release_<version>.json`, and commit the audit report.
+4. **Tag the Release Commit:** Create the release tag on `HEAD` before publishing:
+   ```powershell
+   git tag v<version>
+   ```
 5. **Verify Against A10 Before Publishing:**
    ```powershell
    node scripts/verify-package.js --tarball wavical-<version>.tgz --check-a10
    ```
    Publishing a package whose binary SHA-256 hashes differ from the A10 report for `<version>` is refused.
-6. **Publish That Exact `.tgz`:**
+6. **Publish (`npm publish --access=public`):**
    ```powershell
-   npm publish wavical-<version>.tgz
+   npm publish --access=public
    ```
-   Never run bare `npm publish` from the repository directory: `prepack` refuses to rebuild during `npm publish`, and `prepublishOnly` runs `node scripts/verify-package.js --strict --verify-checksums-only` (which refuses to build, fails if `bin/checksums.txt` mismatches, requires clean git tree + `v<version>` tag at `HEAD` + `LICENSE*`, and refuses if binary hashes differ from the A10 report).
+   Both `prepublishOnly` (`node scripts/verify-package.js --strict --verify-checksums-only`) and `prepack` (when `npm_command=publish`) **skip rebuilding** and strictly verify `bin/checksums.txt`, `README.md`, `LICENSE*`, clean git tree + `v<version>` tag at `HEAD`, and exact SHA-256 parity with `docs/audits/A10_release_<version>.md` / `.json`—publishing the exact audited binaries alongside clean `README.md` and `gitHead` metadata. (`npm publish wavical-<version>.tgz` also remains supported.)
 
 ---
 

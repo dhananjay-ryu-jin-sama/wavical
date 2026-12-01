@@ -560,10 +560,22 @@ describe("scripts/verify-package.js", () => {
       `prepublishOnly must only run verify-package.js --strict --verify-checksums-only, got: ${pkg.scripts.prepublishOnly}`
     );
 
-    assert.throws(
-      () => prepack({ npmCommand: "publish" }),
-      /Refusing to rebuild during "npm publish"/
-    );
+    let publishBuildCalls = 0;
+    let publishVerifyOpts = null;
+    prepack({
+      rootDir: ROOT_DIR,
+      npmCommand: "publish",
+      runCheckedFn: () => {
+        publishBuildCalls += 1;
+      },
+      verifyPackageFn: (opts) => {
+        publishVerifyOpts = opts;
+      },
+    });
+    assert.equal(publishBuildCalls, 0, "prepack must never rebuild during npm publish");
+    assert.equal(publishVerifyOpts.writeChecksums, false);
+    assert.equal(publishVerifyOpts.strict, true);
+    assert.equal(publishVerifyOpts.allowDirty, false);
 
     assert.throws(
       () =>

@@ -101,6 +101,14 @@ function getCurrentGitCommit(cwd) {
   return res.stdout.trim();
 }
 
+function isAllowedAuditOnlyPath(relPath, expectedVersion) {
+  const norm = relPath.replace(/\\/g, "/").trim();
+  return (
+    norm === `docs/audits/A10_release_${expectedVersion}.md` ||
+    norm === `docs/audits/A10_release_${expectedVersion}.json`
+  );
+}
+
 function checkStrictGitReleaseProvenance(gitRoot, expectedVersion) {
   const statusRes = runCommand("git", ["status", "--porcelain"], { cwd: gitRoot });
   if (statusRes.status !== 0) {
@@ -108,11 +116,21 @@ function checkStrictGitReleaseProvenance(gitRoot, expectedVersion) {
       `Strict verification failed: git status failed in "${gitRoot}": ${(statusRes.stderr || "").trim()}`
     );
   }
-  const dirty = (statusRes.stdout || "").trim();
-  if (dirty.length > 0) {
-    throw new Error(
-      `Strict verification failed: git working tree is dirty:\n${dirty}`
-    );
+  const rawStatus = (statusRes.stdout || "").trim();
+  if (rawStatus.length > 0) {
+    const disallowed = rawStatus
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .filter((line) => {
+        const filePart = line.replace(/^\S+\s+/, "").replace(/^"|"$/g, "");
+        return !isAllowedAuditOnlyPath(filePart, expectedVersion);
+      });
+    if (disallowed.length > 0) {
+      throw new Error(
+        `Strict verification failed: git working tree is dirty:\n${disallowed.join("\n")}`
+      );
+    }
   }
 
   const headRes = runCommand("git", ["rev-parse", "HEAD"], { cwd: gitRoot });
@@ -137,6 +155,22 @@ function checkStrictGitReleaseProvenance(gitRoot, expectedVersion) {
     );
   }
   console.log(`Strict git tag check OK: ${tagName} -> ${headSha.slice(0, 7)} (clean tree).`);
+}
+
+function checkRequiredDocsPresent(packageDir, pkg) {
+  if (Array.isArray(pkg.files) && !pkg.files.includes("README.md")) {
+    throw new Error('package.json "files" must include "README.md"');
+  }
+  for (const docName of ["README.md", "CHANGELOG.md"]) {
+    const docPath = path.join(packageDir, docName);
+    if (!fs.existsSync(docPath)) {
+      throw new Error(`Missing required documentation file in package: ${docPath}`);
+    }
+    const stat = fs.statSync(docPath);
+    if (!stat.isFile() || stat.size === 0) {
+      throw new Error(`Required documentation file "${docName}" in "${packageDir}" is empty`);
+    }
+  }
 }
 
 function checkLicenseFilesPresent(packageDir) {
@@ -180,12 +214,16 @@ function loadA10ReportHashes(auditsDir, expectedVersion) {
   const mdPath = path.join(auditsDir, `A10_release_${expectedVersion}.md`);
 
   let jsonHashes = null;
+  let buildCommit = null;
   if (fs.existsSync(jsonPath)) {
     const parsed = JSON.parse(fs.readFileSync(jsonPath, "utf8"));
     if (parsed.version && parsed.version !== expectedVersion) {
       throw new Error(
         `A10 report "${jsonPath}" version mismatch: expected ${expectedVersion}, got ${parsed.version}`
       );
+    }
+    if (typeof parsed.buildCommit === "string" && parsed.buildCommit.trim()) {
+      buildCommit = parsed.buildCommit.trim();
     }
     const rawBins = parsed.binaries || parsed.hashes || {};
     jsonHashes = {};
@@ -218,7 +256,46 @@ function loadA10ReportHashes(auditsDir, expectedVersion) {
   return {
     source: jsonHashes ? jsonPath : mdPath,
     hashes: jsonHashes || mdHashes,
+    buildCommit,
   };
+}
+
+function resolveExpectedBuildCommit({
+  expectedCommit,
+  gitRoot,
+  auditsDir,
+  expectedVersion,
+  skipA10Check,
+}) {
+  if (expectedCommit !== undefined) {
+    return expectedCommit;
+  }
+  if (process.env.WAVICAL_GIT_COMMIT) {
+    return process.env.WAVICAL_GIT_COMMIT;
+  }
+  const headShort = getCurrentGitCommit(gitRoot);
+  if (!headShort || skipA10Check) {
+    return headShort;
+  }
+  const report = loadA10ReportHashes(auditsDir, expectedVersion);
+  if (report && report.buildCommit && report.buildCommit !== headShort) {
+    const diffRes = runCommand("git", ["diff", "--name-only", `${report.buildCommit}..HEAD`], {
+      cwd: gitRoot,
+    });
+    if (diffRes.status === 0) {
+      const changed = (diffRes.stdout || "")
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (
+        changed.length > 0 &&
+        changed.every((f) => isAllowedAuditOnlyPath(f, expectedVersion))
+      ) {
+        return report.buildCommit;
+      }
+    }
+  }
+  return headShort;
 }
 
 function verifyAgainstA10Report({
@@ -659,10 +736,20 @@ function verifyPackageDir({
     }
   }
 
-  const commitToCheck =
-    expectedCommit !== undefined
-      ? expectedCommit
-      : process.env.WAVICAL_GIT_COMMIT || getCurrentGitCommit(packageDir);
+  // Verify README.md & CHANGELOG.md exist and are non-empty
+  checkRequiredDocsPresent(packageDir, pkg);
+
+  const resolvedGitDir = gitDir || packageDir;
+  const resolvedAuditsDir =
+    auditsDir || path.join(gitDir || path.resolve(__dirname, ".."), "docs", "audits");
+
+  const commitToCheck = resolveExpectedBuildCommit({
+    expectedCommit,
+    gitRoot: resolvedGitDir,
+    auditsDir: resolvedAuditsDir,
+    expectedVersion,
+    skipA10Check,
+  });
 
   // 1. Check --version on all three binaries
   const cliVerRes = runCommand(cliBin, ["--version"]);
@@ -849,14 +936,11 @@ function verifyPackageDir({
   });
 
   // 5b. Strict git release tag + clean-tree provenance check
-  const resolvedGitDir = gitDir || packageDir;
   if (strict) {
     checkStrictGitReleaseProvenance(resolvedGitDir, expectedVersion);
   }
 
   // 5c. Verify against A10 release audit report hashes
-  const resolvedAuditsDir =
-    auditsDir || path.join(gitDir || path.resolve(__dirname, ".."), "docs", "audits");
   verifyAgainstA10Report({
     auditsDir: resolvedAuditsDir,
     expectedVersion,
@@ -915,10 +999,7 @@ async function verifyTarball({
     const pkgDir = extractTarball(absTarball, tempDir);
     pkgResult = verifyPackageDir({
       packageDir: pkgDir,
-      expectedCommit:
-        expectedCommit !== undefined
-          ? expectedCommit
-          : process.env.WAVICAL_GIT_COMMIT || getCurrentGitCommit(repoRoot),
+      expectedCommit,
       allowDirty,
       writeChecksums: false,
       previousTarball,

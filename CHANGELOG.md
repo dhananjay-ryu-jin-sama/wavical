@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.2.2] - 2026-12-01
+
+### Fixed
+- **Direct `npm publish` without rebuilding audited binaries:** Updated `scripts/prepack.js` so running `npm publish` from the repository directory skips rebuilding in `prepack` and instead verifies `bin/checksums.txt`, strict git tag provenance, and `docs/audits/A10_release_<version>.md` / `.json` binary hashes—preserving the exact audited binaries while publishing `README.md` and `gitHead` metadata cleanly from the project directory.
+- **README npm compatibility & documentation completeness:** Replaced GitHub-only alert syntax in `README.md` with standard Markdown, added the Documentation and AI Model Licensing sections (`docs/AI_PRIVACY.md`), declared the `OpenJS.NodeJS.LTS` prerequisite command, and added explicit non-empty `README.md` checks in `scripts/verify-package.js`.
+
 ## [1.2.1] - 2026-11-26
 
 ### Fixed
