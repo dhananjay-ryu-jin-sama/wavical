@@ -33,8 +33,7 @@
 
 ## [1.1.0] - 2026-11-21
 
-> [!WARNING]
-> **Known issue:** The `wavical@1.1.0` package published to npm mistakenly shipped stale pre-1.1 binaries (`0.1.0` CLI output and the strict local-only shell without Phase 4.5 network modes, hot reload, or build manifest `mode` support). Upgrade to `1.2.0` (recommended); `wavical@1.1.0` is superseded.
+> **Warning:** **Known issue:** The `wavical@1.1.0` package published to npm mistakenly shipped stale pre-1.1 binaries (`0.1.0` CLI output and the strict local-only shell without Phase 4.5 network modes, hot reload, or build manifest `mode` support). Upgrade to `1.2.2` (or `1.2.0+`); `wavical@1.1.0` is superseded.
 
 ### Added — Phase 4.5: Network Modes (`open` / `safe` / `ultra-safe`)
 - **Three network modes:**

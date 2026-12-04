@@ -33,6 +33,8 @@
 
 ```powershell
 npm install -g wavical
+# If upgrading an existing global install:
+npm install -g wavical@latest
 ```
 
 Once installed, both `wavical` and the short alias `wca` are available globally:
@@ -63,7 +65,7 @@ npx wavical --version
 npx wavical doctor --version-info
 ```
 
-- `npx wavical --version` prints the release version and git commit (for example, `1.2.0 (<commit>)`).
+- `npx wavical --version` prints the release version and git commit (for example, `1.2.2 (<commit>)`).
 - `npx wavical doctor --version-info` prints the CLI version/commit, resolved shell path, shell version/commit, and `Match: yes` when both binaries come from the same clean build.
 - To inspect a built app's manifest `mode`, effective CSP, log path, and shell provenance, run `npx wavical doctor --app dist`.
 
@@ -401,7 +403,7 @@ const res = await window.wavical.invoke('backend.invoke', {
 | **2** | Native Tier 1 APIs: scoped file grants, clipboard, notifications, tray, menus, shortcuts | ✅ Completed |
 | **3** | AI-native: local GGUF engine, cloud fallback + consent, local RAG (`ai.index`/`ai.search`) | ✅ Completed |
 | **4** | Opt-in sandboxed Node.js backend runtime (`wavical runtime`), Ed25519 signed updates | ✅ Completed |
-| **4.5** | Network Modes (`open` / `safe` / `ultra-safe`), `wavical vendor`, `allowlist suggest`, Remote UI (`window.remoteUrl`) | In progress |
+| **4.5** | Network Modes (`open` / `safe` / `ultra-safe`), `wavical vendor`, `allowlist suggest`, Remote UI (`window.remoteUrl`) | ✅ Completed |
 | **5** | Windows installers (`.exe`/`.msi`), code signing, portable builds, public benchmarks | 📋 Planned |
 | **6** | Enterprise: structured audit logging, SBOM generation, `wavical audit`, private registries | 📋 Planned |
 
