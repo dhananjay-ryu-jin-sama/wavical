@@ -10,6 +10,39 @@ use thiserror::Error;
 use crate::ai::is_reserved_name;
 use crate::update_manifest::UpdateHealthState;
 
+/// Record stored at `updater/versions/<version>/package.json` (Phase 5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionPackageRecord {
+    pub app_id: String,
+    pub version: String,
+    pub shell_exe: String,
+    pub shell_sha256: String,
+    pub shell_version: String,
+    pub shell_commit: String,
+    pub mode: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_user_model_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_height: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub persist_state: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub single_instance: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launcher_version: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launcher_exe: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launcher_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub portable_updater: Option<String>,
+}
+
 /// Metadata persisted when an update has been verified and staged in `versions/<version>/`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

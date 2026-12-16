@@ -4,6 +4,7 @@ pub mod allowlist_suggest;
 pub mod backend_build;
 pub mod extractor;
 pub mod html_scan;
+pub mod package;
 pub mod runtime;
 mod sha256;
 pub mod signer;
@@ -100,6 +101,29 @@ pub enum Commands {
 
     /// Inspect CLI and shell build version provenance
     Doctor(DoctorArgs),
+
+    /// Package a built Wavical application into portable zip and update payload (Phase 5)
+    Package(PackageArgs),
+}
+
+/// Arguments for `wavical package`.
+#[derive(Args, Debug, Clone, PartialEq, Eq)]
+pub struct PackageArgs {
+    /// Project directory containing wavical.config.js and dist/
+    #[arg(default_value = ".")]
+    pub dir: PathBuf,
+
+    /// Build unsigned outputs (file names end in -UNSIGNED)
+    #[arg(long)]
+    pub unsigned: bool,
+
+    /// Bundle pinned backend runtime into versions/<version>/runtime/
+    #[arg(long)]
+    pub bundle_runtime: bool,
+
+    /// Produce portable zip and update payload only (skip installer)
+    #[arg(long)]
+    pub portable_only: bool,
 }
 
 /// Arguments for `wavical doctor`.
@@ -641,6 +665,15 @@ pub enum CliError {
 
     #[error("build policy error: {0}")]
     BuildPolicyError(String),
+
+    #[error("I/O error: {0}")]
+    IoError(#[from] std::io::Error),
+
+    #[error("JSON serialization error: {0}")]
+    JsonError(#[from] serde_json::Error),
+
+    #[error("packaging security check failed: {0}")]
+    SecurityError(String),
 }
 
 /// Summary returned after successful initialization of a new project.
@@ -2940,6 +2973,22 @@ pub fn main_entry() -> ExitCode {
         },
         Commands::Doctor(args) => match run_doctor(&args) {
             Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("error: {err}");
+                ExitCode::FAILURE
+            }
+        },
+        Commands::Package(args) => match package::run_package(&args) {
+            Ok(outputs) => {
+                println!(
+                    "✓ Packaged {} ({} bytes staged)",
+                    outputs.portable_zip.display(),
+                    outputs.total_staged_bytes
+                );
+                println!("  Update payload:  {}", outputs.update_zip.display());
+                println!("  Update manifest: {}", outputs.update_manifest.display());
+                ExitCode::SUCCESS
+            }
             Err(err) => {
                 eprintln!("error: {err}");
                 ExitCode::FAILURE

@@ -83,6 +83,7 @@ fn create_valid_version(
         launcher_version: None,
         launcher_exe: None,
         launcher_sha256: None,
+        portable_updater: None,
     };
     fs::write(
         ver_dir.join("package.json"),
@@ -166,6 +167,7 @@ fn test_junction_escape_in_versions_refused() {
         launcher_version: None,
         launcher_exe: None,
         launcher_sha256: None,
+        portable_updater: None,
     };
     fs::write(
         outside.join("package.json"),
@@ -359,4 +361,39 @@ fn test_launcher_self_replace_keeps_old_until_cleanup() {
 
     cleanup_after_successful_start(root, Some(&current_exe), "1.0.1", None);
     assert!(!current_exe.with_extension("exe.old").exists());
+}
+
+#[test]
+fn test_portable_flag_uses_local_data_dir() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("Portable App With Spaces");
+    fs::create_dir_all(&root).unwrap();
+    create_valid_version(&root, "demo-app", "1.0.0", b"<h1>portable</h1>");
+    fs::write(root.join("updater").join("current"), "1.0.0").unwrap();
+    fs::write(root.join("portable.flag"), b"portable=1\n").unwrap();
+
+    let ignored_local_appdata = dir.path().join("system-localappdata");
+    let exe_path = root.join("Portable App.exe");
+    copy_test_exe(&exe_path);
+
+    let (outcome, child) =
+        run_launcher(&root, Some(&exe_path), &[], Some(&ignored_local_appdata)).unwrap();
+    if let Some(mut c) = child {
+        let _ = c.wait();
+    }
+    assert!(matches!(
+        outcome,
+        LaunchOutcome::StartedShell { ref version, .. } if version == "1.0.0"
+    ));
+
+    let portable_log = root
+        .join("data")
+        .join("Wavical")
+        .join("apps")
+        .join("demo-app")
+        .join("logs")
+        .join("shell.log");
+    let log_text = fs::read_to_string(&portable_log).expect("portable data log written");
+    assert!(log_text.contains("portable=true"));
+    assert!(!ignored_local_appdata.exists());
 }

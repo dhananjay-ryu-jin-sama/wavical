@@ -2,7 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::PathBuf;
-use wavical_launcher::{run_launcher, show_native_launch_error};
+use wavical_launcher::{apply_installer_handoff, run_launcher, show_native_launch_error};
 
 fn main() {
     let exe_path = match std::env::current_exe() {
@@ -25,6 +25,15 @@ fn main() {
     };
 
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    if raw_args.len() == 2 && raw_args[0] == "--install-handoff" {
+        match apply_installer_handoff(install_root, &raw_args[1]) {
+            Ok(()) => std::process::exit(0),
+            Err(err) => {
+                eprintln!("install handoff failed: {err}");
+                std::process::exit(1);
+            }
+        }
+    }
     let local_appdata = std::env::var_os("LOCALAPPDATA")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from);

@@ -257,7 +257,7 @@ fn is_zip_file(path: &Path) -> bool {
 
 /// Safely extract a zip update payload into `dest_dir`, enforcing Plan 1.10 limits,
 /// path traversal checks, and symlink rejection.
-fn extract_update_zip_safely(archive_path: &Path, dest_dir: &Path) -> Result<(), UpdaterError> {
+pub fn extract_update_zip_safely(archive_path: &Path, dest_dir: &Path) -> Result<(), UpdaterError> {
     let file = File::open(archive_path)?;
     let mut archive = zip::ZipArchive::new(file)
         .map_err(|e| UpdaterError::ArchiveExtract(format!("invalid zip archive: {e}")))?;
@@ -370,6 +370,12 @@ pub fn check_and_stage_update(
     updater_dir: &Path,
     opts: &UpdateCheckOptions,
 ) -> Result<UpdateCheckResponse, UpdaterError> {
+    if std::env::var("WAVICAL_PORTABLE_UPDATER")
+        .ok()
+        .is_some_and(|v| v.eq_ignore_ascii_case("off"))
+    {
+        return Err(UpdaterError::NotConfigured);
+    }
     let result = check_and_stage_update_inner(updater_dir, opts);
     if let Err(ref err) = result {
         tracing::warn!(

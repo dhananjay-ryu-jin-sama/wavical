@@ -7,10 +7,11 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::Instant;
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 use wavical_config::{app_log_file_path, is_safe_app_id_for_path};
+pub use wavical_ipc::VersionPackageRecord;
 use wavical_ipc::{
     LaunchPrepError, LaunchTarget, atomic_write_bytes, prepare_launch_state,
     resolve_contained_version_dir, validate_safe_version_dir_name,
@@ -19,37 +20,6 @@ use wavical_protocol::validate_archive_entry_path;
 
 /// Monotonic launcher protocol/binary version for rare launcher self-updates.
 pub const LAUNCHER_VERSION: u64 = 1;
-
-/// Record stored at `updater/versions/<version>/package.json`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VersionPackageRecord {
-    pub app_id: String,
-    pub version: String,
-    pub shell_exe: String,
-    pub shell_sha256: String,
-    pub shell_version: String,
-    pub shell_commit: String,
-    pub mode: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub app_user_model_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub window_title: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub window_width: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub window_height: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub persist_state: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub single_instance: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub launcher_version: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub launcher_exe: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub launcher_sha256: Option<String>,
-}
 
 /// Subset of `versions/<v>/app/wavical-manifest.json` verified by the launcher.
 #[derive(Debug, Clone, Deserialize)]
@@ -634,6 +604,18 @@ pub fn build_shell_command(verified: &VerifiedLaunch, file_args: &[String]) -> C
     cmd
 }
 
+/// Apply an installer upgrade handoff: validate `new_version`, verify its files, and atomically
+/// update `updater/current` without touching `updater/previous` or user data (WP4 Task 7).
+pub fn apply_installer_handoff(install_root: &Path, new_version: &str) -> Result<(), LauncherError> {
+    let (updater_dir, _) = validate_updater_layout(install_root)?;
+    let _ = verify_version_dir(&updater_dir, new_version)?;
+    atomic_write_bytes(
+        &updater_dir.join("current"),
+        format!("{new_version}\n").as_bytes(),
+    )?;
+    Ok(())
+}
+
 /// Run the full launcher flow against `install_root` and return the spawned shell child.
 pub fn run_launcher(
     install_root: &Path,
@@ -645,6 +627,16 @@ pub fn run_launcher(
     let file_args = sanitize_file_association_args(raw_args)?;
     let verified = resolve_and_verify_launch(install_root)?;
 
+    let is_portable = install_root.join("portable.flag").is_file();
+    let portable_data_dir = if is_portable {
+        let data_dir = install_root.join("data");
+        fs::create_dir_all(&data_dir)?;
+        Some(data_dir)
+    } else {
+        None
+    };
+    let effective_local_appdata = portable_data_dir.as_deref().or(local_appdata);
+
     if let Some(ref aumid) = verified.package.app_user_model_id {
         set_process_app_user_model_id(aumid);
     }
@@ -654,7 +646,7 @@ pub fn run_launcher(
             maybe_self_replace_launcher(exe, LAUNCHER_VERSION, &verified, &file_args)?
     {
         append_launcher_log(
-            local_appdata,
+            effective_local_appdata,
             &verified.package.app_id,
             &format!("event=launcher.self_replaced new_launcher_version={new_ver}"),
         );
@@ -667,6 +659,15 @@ pub fn run_launcher(
     }
 
     let mut cmd = build_shell_command(&verified, &file_args);
+    if let Some(ref data_dir) = portable_data_dir {
+        cmd.env("LOCALAPPDATA", data_dir);
+        let portable_mode = verified
+            .package
+            .portable_updater
+            .as_deref()
+            .unwrap_or("off");
+        cmd.env("WAVICAL_PORTABLE_UPDATER", portable_mode);
+    }
     let child = cmd
         .spawn()
         .map_err(|e| LauncherError::SpawnFailed(e.to_string()))?;
@@ -680,12 +681,13 @@ pub fn run_launcher(
     );
 
     append_launcher_log(
-        local_appdata,
+        effective_local_appdata,
         &verified.package.app_id,
         &format!(
-            "event=launcher.started app_id={} version={} rolled_back_from={} overhead_ms={}",
+            "event=launcher.started app_id={} version={} portable={} rolled_back_from={} overhead_ms={}",
             verified.package.app_id,
             verified.version,
+            is_portable,
             verified.rolled_back_from.as_deref().unwrap_or("none"),
             overhead_ms
         ),

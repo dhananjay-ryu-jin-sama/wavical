@@ -343,6 +343,25 @@ pub struct BackendPermissionsConfig {
     pub workers: bool,
 }
 
+/// Self-update policy when running in portable mode (`updater.portable`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PortableUpdaterMode {
+    #[default]
+    Off,
+    InPlace,
+}
+
+impl PortableUpdaterMode {
+    /// Return canonical kebab-case string (`"off"` or `"in-place"`).
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::InPlace => "in-place",
+        }
+    }
+}
+
 /// Configuration options for application updates (`updater` section).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -370,6 +389,10 @@ pub struct UpdaterConfig {
     /// Automatically download updates in the background (default: true).
     #[serde(default = "default_updater_auto_download")]
     pub auto_download: bool,
+
+    /// Portable-mode self-update behavior (`"off"` or `"in-place"`, default: `"off"`).
+    #[serde(default)]
+    pub portable: PortableUpdaterMode,
 }
 
 impl Default for UpdaterConfig {
@@ -381,6 +404,7 @@ impl Default for UpdaterConfig {
             channel: default_updater_channel(),
             check_interval_hours: default_updater_check_interval(),
             auto_download: default_updater_auto_download(),
+            portable: PortableUpdaterMode::Off,
         }
     }
 }
