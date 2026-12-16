@@ -5,6 +5,7 @@ members = [
     "crates/wavical-protocol",
     "crates/wavical-netpolicy",
     "crates/wavical-shell",
+    "crates/wavical-launcher",
     "crates/wavical-config",
     "crates/wavical-cli",
     "crates/wavical-native",

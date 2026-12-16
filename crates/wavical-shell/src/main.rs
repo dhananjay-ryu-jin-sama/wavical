@@ -72,10 +72,23 @@ pub struct ShellCli {
     /// Remote UI URL from window.remoteUrl (built apps use manifest).
     #[arg(long)]
     pub remote_url: Option<String>,
+
+    /// Windows AppUserModelID for taskbar grouping and notifications (Phase 5).
+    #[arg(long, env = "WAVICAL_APP_USER_MODEL_ID")]
+    pub app_user_model_id: Option<String>,
+
+    /// Positional file paths passed through file-association launches.
+    #[arg(trailing_var_arg = true)]
+    pub files: Vec<String>,
 }
 
 fn main() {
     let args = ShellCli::parse();
+
+    #[cfg(windows)]
+    if let Some(ref aumid) = args.app_user_model_id {
+        let _ = winsafe::SetCurrentProcessExplicitAppUserModelID(aumid);
+    }
 
     let asset_root = args.asset_root.unwrap_or_else(get_asset_root);
     let effective_app_id = if args.app_id != "main" || std::env::var_os("WAVICAL_APP_ID").is_some()

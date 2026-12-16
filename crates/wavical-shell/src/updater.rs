@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ed25519_dalek::{PUBLIC_KEY_LENGTH, SIGNATURE_LENGTH, Signature, VerifyingKey};
@@ -13,9 +13,12 @@ use wavical_ai::downloader::{
     DownloadError, DownloadKind, DownloadOptions, download_bounded_bytes, download_verified_file,
 };
 use wavical_ipc::{
-    MAX_UPDATE_MANIFEST_BYTES, UpdateHealthState, UpdateManifest, UpdateManifestError,
-    parse_update_manifest_with_options, validate_manifest_for_install,
+    LaunchPrepError, MAX_UPDATE_MANIFEST_BYTES, UpdateManifest, UpdateManifestError,
+    apply_pending_update_state, atomic_write_bytes as ipc_atomic_write_bytes, mark_app_ready_state,
+    parse_update_manifest_with_options, prepare_launch_state, validate_manifest_for_install,
+    validate_safe_version_dir_name as ipc_validate_version_dir,
 };
+pub use wavical_ipc::{LaunchTarget, PendingUpdateRecord};
 use wavical_protocol::validate_archive_entry_path;
 
 /// Maximum size of a `.sig` file downloaded from an update server (1 KB).
@@ -70,6 +73,19 @@ pub enum UpdaterError {
     Json(#[from] serde_json::Error),
 }
 
+impl From<LaunchPrepError> for UpdaterError {
+    fn from(err: LaunchPrepError) -> Self {
+        match err {
+            LaunchPrepError::NoPendingUpdate => UpdaterError::NoPendingUpdate,
+            LaunchPrepError::InvalidVersionDirName | LaunchPrepError::PathEscape => {
+                UpdaterError::ArchiveExtract(err.to_string())
+            }
+            LaunchPrepError::Io(e) => UpdaterError::Io(e),
+            LaunchPrepError::Json(e) => UpdaterError::Json(e),
+        }
+    }
+}
+
 /// Safe subset of update check metadata returned to the page (`updater.check`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -79,23 +95,6 @@ pub struct UpdateCheckResponse {
     pub version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
-}
-
-/// Metadata persisted when an update has been verified and staged in `versions/<version>/`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PendingUpdateRecord {
-    pub version: String,
-    pub release_notes: String,
-    pub payload_sha256: String,
-}
-
-/// Result of `prepare_launch` describing which version should start and whether rollback occurred.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LaunchTarget {
-    pub version: String,
-    pub version_dir: PathBuf,
-    pub rolled_back_from: Option<String>,
 }
 
 /// Options controlling `check_and_stage_update` (allows test overrides for time and download hosts).
@@ -112,25 +111,7 @@ pub struct UpdateCheckOptions {
 
 /// Atomically write `contents` to `target` using a sibling `.tmp` file and `fs::rename`.
 fn atomic_write_bytes(target: &Path, contents: &[u8]) -> Result<(), UpdaterError> {
-    if let Some(parent) = target.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let tmp_name = match target.file_name() {
-        Some(n) => format!("{}.tmp", n.to_string_lossy()),
-        None => "state.tmp".to_string(),
-    };
-    let tmp_path = target.with_file_name(tmp_name);
-    {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&tmp_path)?;
-        file.write_all(contents)?;
-        file.sync_all()?;
-    }
-    fs::rename(&tmp_path, target)?;
-    Ok(())
+    ipc_atomic_write_bytes(target, contents).map_err(UpdaterError::from)
 }
 
 fn decode_base64(input: &str) -> Option<Vec<u8>> {
@@ -261,16 +242,7 @@ pub fn load_or_create_rollout_bucket(updater_dir: &Path) -> Result<u8, UpdaterEr
 }
 
 fn validate_safe_version_dir_name(version: &str) -> Result<(), UpdaterError> {
-    if version.is_empty()
-        || version.contains('/')
-        || version.contains('\\')
-        || version.contains("..")
-    {
-        return Err(UpdaterError::ArchiveExtract(
-            "invalid version directory name".to_string(),
-        ));
-    }
-    Ok(())
+    ipc_validate_version_dir(version).map_err(UpdaterError::from)
 }
 
 fn is_zip_file(path: &Path) -> bool {
@@ -551,44 +523,7 @@ fn check_and_stage_update_inner(
 /// Apply an already-verified pending update by atomically switching `previous` and `current`
 /// pointer files while keeping the previous version on disk.
 pub fn apply_pending_update(updater_dir: &Path) -> Result<String, UpdaterError> {
-    let pending_path = updater_dir.join("pending_update.json");
-    if !pending_path.is_file() {
-        return Err(UpdaterError::NoPendingUpdate);
-    }
-    let pending_bytes = fs::read(&pending_path)?;
-    let pending: PendingUpdateRecord = serde_json::from_slice(&pending_bytes)?;
-    validate_safe_version_dir_name(&pending.version)?;
-
-    let new_dir = updater_dir.join("versions").join(&pending.version);
-    if !new_dir.is_dir() {
-        return Err(UpdaterError::NoPendingUpdate);
-    }
-
-    let current_path = updater_dir.join("current");
-    let previous_path = updater_dir.join("previous");
-    if let Ok(prev) = fs::read_to_string(&current_path) {
-        let prev_trimmed = prev.trim();
-        if !prev_trimmed.is_empty() && prev_trimmed != pending.version {
-            atomic_write_bytes(&previous_path, format!("{prev_trimmed}\n").as_bytes())?;
-        }
-    }
-
-    atomic_write_bytes(&current_path, format!("{}\n", pending.version).as_bytes())?;
-
-    let health = UpdateHealthState::new(&pending.version);
-    let health_json = serde_json::to_vec_pretty(&health)?;
-    atomic_write_bytes(&updater_dir.join("health.json"), &health_json)?;
-
-    let _ = fs::remove_file(&pending_path);
-
-    tracing::info!(
-        target: "wavical.updater",
-        event = "updater.applied",
-        version = %pending.version,
-        "switched current pointer to new update version"
-    );
-
-    Ok(pending.version)
+    apply_pending_update_state(updater_dir).map_err(UpdaterError::from)
 }
 
 /// Prepare the application version to launch, applying any pending update first, and
@@ -598,79 +533,10 @@ pub fn prepare_launch(
     updater_dir: &Path,
     fallback_version: &str,
 ) -> Result<LaunchTarget, UpdaterError> {
-    if updater_dir.join("pending_update.json").is_file() {
-        let _ = apply_pending_update(updater_dir);
-    }
-
-    let current_path = updater_dir.join("current");
-    let current_version = match fs::read_to_string(&current_path) {
-        Ok(s) if !s.trim().is_empty() => s.trim().to_string(),
-        _ => {
-            atomic_write_bytes(&current_path, format!("{fallback_version}\n").as_bytes())?;
-            fallback_version.to_string()
-        }
-    };
-
-    let health_path = updater_dir.join("health.json");
-    if health_path.is_file()
-        && let Ok(raw) = fs::read(&health_path)
-        && let Ok(mut health) = serde_json::from_slice::<UpdateHealthState>(&raw)
-        && health.active_version == current_version
-        && !health.ready
-    {
-        if health.record_launch_and_should_rollback() {
-            // Exceeded failure limit: roll back to `previous` if present on disk
-            let previous_path = updater_dir.join("previous");
-            if let Ok(prev_raw) = fs::read_to_string(&previous_path) {
-                let prev_ver = prev_raw.trim().to_string();
-                let prev_dir = updater_dir.join("versions").join(&prev_ver);
-                if !prev_ver.is_empty() && prev_dir.is_dir() {
-                    atomic_write_bytes(&current_path, format!("{prev_ver}\n").as_bytes())?;
-                    let mut restored = UpdateHealthState::new(&prev_ver);
-                    restored.mark_ready();
-                    let restored_json = serde_json::to_vec_pretty(&restored)?;
-                    atomic_write_bytes(&health_path, &restored_json)?;
-
-                    tracing::warn!(
-                        target: "wavical.updater",
-                        event = "updater.rollback",
-                        failed_version = %current_version,
-                        restored_version = %prev_ver,
-                        "rolled back update after repeated health-check failures"
-                    );
-
-                    return Ok(LaunchTarget {
-                        version: prev_ver,
-                        version_dir: prev_dir,
-                        rolled_back_from: Some(current_version),
-                    });
-                }
-            }
-        }
-        let updated_json = serde_json::to_vec_pretty(&health)?;
-        atomic_write_bytes(&health_path, &updated_json)?;
-    }
-
-    Ok(LaunchTarget {
-        version_dir: updater_dir.join("versions").join(&current_version),
-        version: current_version,
-        rolled_back_from: None,
-    })
+    prepare_launch_state(updater_dir, fallback_version).map_err(UpdaterError::from)
 }
 
 /// Mark the currently running version as healthy (called when the app reports "ready").
 pub fn mark_app_ready(updater_dir: &Path, version: &str) -> Result<(), UpdaterError> {
-    let health_path = updater_dir.join("health.json");
-    let mut state = if health_path.is_file() {
-        let raw = fs::read(&health_path)?;
-        serde_json::from_slice::<UpdateHealthState>(&raw)
-            .unwrap_or_else(|_| UpdateHealthState::new(version))
-    } else {
-        UpdateHealthState::new(version)
-    };
-    state.active_version = version.to_string();
-    state.mark_ready();
-    let json = serde_json::to_vec_pretty(&state)?;
-    atomic_write_bytes(&health_path, &json)?;
-    Ok(())
+    mark_app_ready_state(updater_dir, version).map_err(UpdaterError::from)
 }

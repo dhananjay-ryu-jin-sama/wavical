@@ -161,6 +161,30 @@ dialog: {
 }
 ```
 
+### `app` (optional, object — Phase 5 packaging & identity)
+
+Application identity and Windows packaging metadata:
+
+| Field | Type | Rules & Default |
+|---|---|---|
+| `name` | `string` | Display name (1–128 chars, no path/control chars or Windows reserved names). Default: `window.title` or `appId`. |
+| `version` | `string` | Exact semver `major.minor.patch`. Default: top-level `version` or `'0.1.0'`. |
+| `publisher` | `string` | Publisher/company name (1–128 chars, no control chars). |
+| `icon` | `string` | Relative `.ico` path inside the project root (no traversal, drive letters, or symlinks outside project root). |
+| `description` | `string` | Short description (1–256 chars, no control chars). |
+| `appUserModelId` | `string` | Windows `AppUserModelID` (≤128 ASCII chars, `Company.Product[.Sub]`). Default: derived from `publisher` and `appId` (e.g. `Wavical.my-app`). |
+
+```javascript
+app: {
+  name: 'My App',
+  version: '1.0.0',
+  publisher: 'Acme Corp',
+  icon: 'assets/app.ico',
+  description: 'Offline-first desktop app',
+  appUserModelId: 'Acme-Corp.my-app'
+}
+```
+
 ## Examples
 
 ### Minimal config

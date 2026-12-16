@@ -49,6 +49,51 @@ fn main() {
     println!("cargo:rustc-env=WAVICAL_GIT_COMMIT={commit}");
     println!("cargo:rustc-env=WAVICAL_GIT_DIRTY={dirty}");
     println!("cargo:rustc-env=WAVICAL_VERSION_DISPLAY={display_version}");
+
+    println!("cargo:rerun-if-env-changed=WAVICAL_EMBED_ICON");
+    println!("cargo:rerun-if-env-changed=WAVICAL_EMBED_APP_NAME");
+    println!("cargo:rerun-if-env-changed=WAVICAL_EMBED_PUBLISHER");
+    println!("cargo:rerun-if-env-changed=WAVICAL_EMBED_VERSION");
+    println!("cargo:rerun-if-env-changed=WAVICAL_EMBED_DESCRIPTION");
+
+    #[cfg(windows)]
+    {
+        let mut res = winresource::WindowsResource::new();
+        let app_name = std::env::var("WAVICAL_EMBED_APP_NAME")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "Wavical Shell".to_string());
+        let publisher = std::env::var("WAVICAL_EMBED_PUBLISHER")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "Wavical".to_string());
+        let version = std::env::var("WAVICAL_EMBED_VERSION")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| pkg_version.clone());
+        let description = std::env::var("WAVICAL_EMBED_DESCRIPTION")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "Wavical Native Application Shell".to_string());
+
+        res.set("ProductName", &app_name);
+        res.set("FileDescription", &description);
+        res.set("CompanyName", &publisher);
+        res.set("ProductVersion", &version);
+        res.set("FileVersion", &version);
+
+        if let Ok(icon_path) = std::env::var("WAVICAL_EMBED_ICON")
+            && !icon_path.trim().is_empty()
+            && Path::new(icon_path.trim()).is_file()
+        {
+            println!("cargo:rerun-if-changed={}", icon_path.trim());
+            res.set_icon(icon_path.trim());
+        }
+
+        if let Err(err) = res.compile() {
+            println!("cargo:warning=winresource failed to compile shell resources: {err}");
+        }
+    }
 }
 
 fn emit_rerun_hints(manifest_dir: &Path) {

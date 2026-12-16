@@ -209,9 +209,47 @@ pub struct AppConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backend: Option<BackendConfig>,
 
+    /// Optional application identity & packaging metadata (Phase 5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<AppIdentityConfig>,
+
     /// Optional application update configuration (Phase 4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updater: Option<UpdaterConfig>,
+}
+
+/// Application identity and Windows packaging metadata (`app` section, Phase 5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AppIdentityConfig {
+    /// Human-readable application display name (used for launcher exe, shortcuts, uninstall entry).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+
+    /// Semantic version string (`major.minor.patch`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+
+    /// Publisher or company name (used for version info, uninstall entry, and default AUMID).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publisher: Option<String>,
+
+    /// Relative path to a `.ico` file inside the project root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+
+    /// Short human-readable application description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+
+    /// Windows AppUserModelID (`Company.Product[.SubProduct]`, max 128 chars).
+    #[serde(
+        default,
+        rename = "appUserModelId",
+        alias = "app_user_model_id",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub app_user_model_id: Option<String>,
 }
 
 /// Configuration options for the backend runtime (`backend` section).
@@ -514,8 +552,54 @@ impl AppConfig {
             file_associations: None,
             ai: None,
             backend: None,
+            app: None,
             updater: None,
         }
+    }
+
+    /// Effective application display name (`app.name` -> `window.title` -> `appId`).
+    pub fn app_name(&self) -> &str {
+        self.app
+            .as_ref()
+            .and_then(|a| a.name.as_deref())
+            .or_else(|| self.window.as_ref().and_then(|w| w.title.as_deref()))
+            .unwrap_or(&self.app_id)
+    }
+
+    /// Effective application version (`app.version` -> top-level `version` -> `"0.1.0"`).
+    pub fn app_version(&self) -> &str {
+        self.app
+            .as_ref()
+            .and_then(|a| a.version.as_deref())
+            .or(self.version.as_deref())
+            .unwrap_or("0.1.0")
+    }
+
+    /// Configured publisher name (`app.publisher`), if any.
+    pub fn app_publisher(&self) -> Option<&str> {
+        self.app.as_ref().and_then(|a| a.publisher.as_deref())
+    }
+
+    /// Configured application description (`app.description`), if any.
+    pub fn app_description(&self) -> Option<&str> {
+        self.app.as_ref().and_then(|a| a.description.as_deref())
+    }
+
+    /// Configured relative `.ico` path (`app.icon`), if any.
+    pub fn app_icon(&self) -> Option<&str> {
+        self.app.as_ref().and_then(|a| a.icon.as_deref())
+    }
+
+    /// Effective Windows `AppUserModelID` (`app.appUserModelId` or derived from `app.publisher` and `appId`).
+    pub fn app_user_model_id(&self) -> String {
+        if let Some(aumid) = self
+            .app
+            .as_ref()
+            .and_then(|a| a.app_user_model_id.as_deref())
+        {
+            return aumid.to_string();
+        }
+        derive_default_app_user_model_id(self.app_publisher(), &self.app_id)
     }
 
     /// Return whether the backend subsystem is enabled.
@@ -781,6 +865,9 @@ pub enum ValidationError {
         "in 'capabilities.{0}': capability '{0}' requires 'updater.enabled: true'; set 'updater: {{ enabled: true }}' in wavical.config.js to enable updater capabilities"
     )]
     UpdaterCapabilityRequiresUpdaterEnabled(String),
+
+    #[error("App identity configuration error: {0}")]
+    InvalidAppIdentity(String),
 }
 
 impl ValidationError {
@@ -945,6 +1032,10 @@ pub fn parse_config_json(json_str: &str) -> Result<AppConfig, ValidationError> {
 
     if let Some(ref dev) = config.dev {
         validate_dev_config(dev)?;
+    }
+
+    if let Some(ref app) = config.app {
+        validate_app_identity_config(app)?;
     }
 
     // Phase 3 rule: any ai.* capability requires ai.enabled: true
@@ -1843,7 +1934,220 @@ pub fn validate_config(project_root: &Path) -> Result<AppConfig, ValidationError
     }
 
     let stdout_str = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    parse_config_json(&stdout_str)
+    let config = parse_config_json(&stdout_str)?;
+    validate_app_icon_in_project(project_root, config.app.as_ref())?;
+    Ok(config)
+}
+
+/// Sanitize a label into an AppUserModelID segment (`[A-Za-z0-9_-]`).
+fn sanitize_aumid_segment(raw: &str, fallback: &str) -> String {
+    let mut out = String::new();
+    let mut prev_dash = false;
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            out.push(ch);
+            prev_dash = false;
+        } else if !prev_dash && !out.is_empty() {
+            out.push('-');
+            prev_dash = true;
+        }
+    }
+    let trimmed = out.trim_matches('-').to_string();
+    if trimmed.is_empty() {
+        fallback.to_string()
+    } else {
+        trimmed
+    }
+}
+
+/// Derive a valid default Windows `AppUserModelID` (`<Publisher>.<appId>`) when `app.appUserModelId` is omitted.
+#[must_use]
+pub fn derive_default_app_user_model_id(publisher: Option<&str>, app_id: &str) -> String {
+    let pub_seg = publisher
+        .map(|p| sanitize_aumid_segment(p, "Wavical"))
+        .unwrap_or_else(|| "Wavical".to_string());
+    let app_seg = sanitize_aumid_segment(app_id, "App");
+    let mut combined = format!("{pub_seg}.{app_seg}");
+    if combined.len() > 128 {
+        combined.truncate(128);
+        while combined.ends_with('.') {
+            combined.pop();
+        }
+    }
+    combined
+}
+
+/// Validate Windows `AppUserModelID` format (`Company.Product[.Sub]`, max 128 chars,
+/// ASCII `[A-Za-z0-9._-]`, at least two dot-separated segments, no leading/trailing/consecutive dots).
+#[must_use]
+pub fn is_valid_app_user_model_id(id: &str) -> bool {
+    if id.is_empty() || id.len() > 128 {
+        return false;
+    }
+    if id.starts_with('.') || id.ends_with('.') || id.contains("..") {
+        return false;
+    }
+    if !id.contains('.') {
+        return false;
+    }
+    id.split('.').all(|seg| {
+        !seg.is_empty()
+            && seg
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    })
+}
+
+fn validate_printable_metadata_text(
+    field: &str,
+    value: &str,
+    max_len: usize,
+    reject_path_chars: bool,
+) -> Result<(), ValidationError> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err(ValidationError::InvalidAppIdentity(format!(
+            "in '{field}': cannot be empty or whitespace-only"
+        )));
+    }
+    if trimmed.len() > max_len {
+        return Err(ValidationError::InvalidAppIdentity(format!(
+            "in '{field}': exceeds maximum length of {max_len} bytes"
+        )));
+    }
+    if value.chars().any(|c| c == '\0' || c.is_control()) {
+        return Err(ValidationError::InvalidAppIdentity(format!(
+            "in '{field}': control characters and NUL bytes are not allowed"
+        )));
+    }
+    if reject_path_chars {
+        const FORBIDDEN: &[char] = &['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
+        if trimmed.chars().any(|c| FORBIDDEN.contains(&c))
+            || trimmed.ends_with('.')
+            || wavical_ipc::ai::is_reserved_name(trimmed)
+        {
+            return Err(ValidationError::InvalidAppIdentity(format!(
+                "in '{field}': contains invalid filename characters or reserved Windows device name"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Validate `app.icon` relative path syntax (must be a relative `.ico` path inside the project).
+pub fn validate_app_icon_rel_path(icon: &str) -> Result<(), ValidationError> {
+    if icon.is_empty() || icon.len() > 512 {
+        return Err(ValidationError::InvalidAppIdentity(
+            "in 'app.icon': icon path must be 1..=512 bytes".to_string(),
+        ));
+    }
+    if icon.contains('\0') || icon.chars().any(|c| c.is_control()) {
+        return Err(ValidationError::InvalidAppIdentity(
+            "in 'app.icon': control characters and NUL bytes are not allowed".to_string(),
+        ));
+    }
+    if icon.starts_with('/') || icon.starts_with('\\') {
+        return Err(ValidationError::InvalidAppIdentity(format!(
+            "in 'app.icon': path '{icon}' must be relative to the project root, not absolute"
+        )));
+    }
+    // Reject Windows drive-letter prefixes (e.g. C:icon.ico) and UNC-like paths
+    let bytes = icon.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return Err(ValidationError::InvalidAppIdentity(format!(
+            "in 'app.icon': drive letter not permitted in '{icon}'"
+        )));
+    }
+    let normalized = icon.replace('\\', "/");
+    for seg in normalized.split('/') {
+        if seg.is_empty() || seg == "." || seg == ".." {
+            return Err(ValidationError::InvalidAppIdentity(format!(
+                "in 'app.icon': invalid path segment in '{icon}'"
+            )));
+        }
+        if seg.ends_with('.') || seg.ends_with(' ') || seg.contains(':') {
+            return Err(ValidationError::InvalidAppIdentity(format!(
+                "in 'app.icon': unsafe Windows path segment '{seg}' in '{icon}'"
+            )));
+        }
+        let stem = seg.split('.').next().unwrap_or(seg);
+        if wavical_ipc::ai::is_reserved_name(stem) {
+            return Err(ValidationError::InvalidAppIdentity(format!(
+                "in 'app.icon': reserved Windows device name '{seg}' in '{icon}'"
+            )));
+        }
+    }
+    if !normalized.to_ascii_lowercase().ends_with(".ico") {
+        return Err(ValidationError::InvalidAppIdentity(format!(
+            "in 'app.icon': icon '{icon}' must have a .ico extension"
+        )));
+    }
+    Ok(())
+}
+
+/// Validate the `app` identity block from `wavical.config.js`.
+pub fn validate_app_identity_config(app: &AppIdentityConfig) -> Result<(), ValidationError> {
+    if let Some(ref name) = app.name {
+        validate_printable_metadata_text("app.name", name, 128, true)?;
+    }
+    if let Some(ref version) = app.version {
+        wavical_protocol::SemverVersion::parse(version).map_err(|_| {
+            ValidationError::InvalidAppIdentity(format!(
+                "in 'app.version': invalid semver '{version}'; expected 'major.minor.patch' (e.g. '1.0.0')"
+            ))
+        })?;
+    }
+    if let Some(ref publisher) = app.publisher {
+        validate_printable_metadata_text("app.publisher", publisher, 128, false)?;
+    }
+    if let Some(ref description) = app.description {
+        validate_printable_metadata_text("app.description", description, 256, false)?;
+    }
+    if let Some(ref icon) = app.icon {
+        validate_app_icon_rel_path(icon)?;
+    }
+    if let Some(ref aumid) = app.app_user_model_id
+        && !is_valid_app_user_model_id(aumid)
+    {
+        return Err(ValidationError::InvalidAppIdentity(format!(
+            "in 'app.appUserModelId': invalid AppUserModelID '{aumid}'; must be <=128 ASCII chars, at least two dot-separated segments ([A-Za-z0-9_-]), with no spaces or '..'"
+        )));
+    }
+    Ok(())
+}
+
+/// Verify that `app.icon` (if configured) exists as a regular file inside `project_root`
+/// and does not escape `project_root` via symlinks/junctions.
+pub fn validate_app_icon_in_project(
+    project_root: &Path,
+    app: Option<&AppIdentityConfig>,
+) -> Result<(), ValidationError> {
+    let Some(icon_rel) = app.and_then(|a| a.icon.as_deref()) else {
+        return Ok(());
+    };
+    validate_app_icon_rel_path(icon_rel)?;
+    let canonical_root = std::fs::canonicalize(project_root).map_err(|e| {
+        ValidationError::InvalidAppIdentity(format!(
+            "in 'app.icon': failed to resolve project root: {e}"
+        ))
+    })?;
+    let candidate = project_root.join(icon_rel);
+    if !candidate.is_file() {
+        return Err(ValidationError::InvalidAppIdentity(format!(
+            "in 'app.icon': icon file '{icon_rel}' does not exist in project root"
+        )));
+    }
+    let canonical_icon = std::fs::canonicalize(&candidate).map_err(|e| {
+        ValidationError::InvalidAppIdentity(format!(
+            "in 'app.icon': failed to resolve icon '{icon_rel}': {e}"
+        ))
+    })?;
+    if !canonical_icon.starts_with(&canonical_root) {
+        return Err(ValidationError::InvalidAppIdentity(format!(
+            "in 'app.icon': icon '{icon_rel}' escapes project root"
+        )));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -2292,6 +2596,7 @@ mod tests {
                     file_associations: None,
                     ai: None,
                     backend: None,
+                    app: None,
                     updater: None,
                 },
             )
@@ -3662,5 +3967,85 @@ mod tests {
             prop_assert_eq!(&deserialized.dev, &cfg.dev);
             prop_assert_eq!(&deserialized.single_instance, &cfg.single_instance);
         }
+    }
+
+    #[test]
+    fn test_app_identity_config_valid_and_defaults() {
+        let json = r#"{
+            "appId": "my-notes",
+            "app": {
+                "name": "My Notes",
+                "version": "1.2.3",
+                "publisher": "Acme Corp",
+                "icon": "assets/app.ico",
+                "description": "Fast local notes app"
+            }
+        }"#;
+        let cfg = parse_config_json(json).expect("valid app identity config should parse");
+        assert_eq!(cfg.app_name(), "My Notes");
+        assert_eq!(cfg.app_version(), "1.2.3");
+        assert_eq!(cfg.app_publisher(), Some("Acme Corp"));
+        assert_eq!(cfg.app_icon(), Some("assets/app.ico"));
+        assert_eq!(cfg.app_description(), Some("Fast local notes app"));
+        assert_eq!(cfg.app_user_model_id(), "Acme-Corp.my-notes");
+    }
+
+    #[test]
+    fn test_app_identity_config_rejects_invalid_fields() {
+        // Bad icon traversal, non-ico, drive letter
+        for bad_icon in [
+            "../evil.ico",
+            "C:\\evil.ico",
+            "/abs/app.ico",
+            "assets/app.png",
+            "assets/CON.ico",
+            "assets/app.ico:stream",
+        ] {
+            let json = format!(r#"{{"appId":"app","app":{{"icon":"{bad_icon}"}}}}"#);
+            assert!(
+                parse_config_json(&json).is_err(),
+                "bad icon '{bad_icon}' must be rejected"
+            );
+        }
+
+        // Bad appUserModelId
+        for bad_aumid in [
+            "single",
+            "Acme..App",
+            ".Acme.App",
+            "Acme.App.",
+            "Acme App.Test",
+        ] {
+            let json = format!(r#"{{"appId":"app","app":{{"appUserModelId":"{bad_aumid}"}}}}"#);
+            assert!(
+                parse_config_json(&json).is_err(),
+                "bad appUserModelId '{bad_aumid}' must be rejected"
+            );
+        }
+
+        // Bad app.name & app.version
+        assert!(parse_config_json(r#"{"appId":"app","app":{"name":"bad/name"}}"#).is_err());
+        assert!(parse_config_json(r#"{"appId":"app","app":{"name":"CON"}}"#).is_err());
+        assert!(parse_config_json(r#"{"appId":"app","app":{"version":"1.2"}}"#).is_err());
+        assert!(parse_config_json(r#"{"appId":"app","app":{"unknownField":1}}"#).is_err());
+    }
+
+    #[test]
+    fn test_validate_app_icon_in_project_checks_existence_and_containment() {
+        let dir = tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("assets")).unwrap();
+        std::fs::write(dir.path().join("assets").join("app.ico"), b"fakeico").unwrap();
+
+        let valid = AppIdentityConfig {
+            icon: Some("assets/app.ico".to_string()),
+            ..Default::default()
+        };
+        assert!(validate_app_icon_in_project(dir.path(), Some(&valid)).is_ok());
+
+        let missing = AppIdentityConfig {
+            icon: Some("assets/missing.ico".to_string()),
+            ..Default::default()
+        };
+        assert!(validate_app_icon_in_project(dir.path(), Some(&missing)).is_err());
     }
 }
