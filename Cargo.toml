@@ -23,6 +23,12 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
 
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 strip = "symbols"
 lto = "thin"
