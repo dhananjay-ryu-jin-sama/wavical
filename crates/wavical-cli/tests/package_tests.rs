@@ -148,23 +148,26 @@ fn create_dummy_project(root: &Path) -> (PathBuf, PathBuf) {
 }
 
 #[test]
-fn test_package_refuses_missing_manifest_and_non_unsigned() {
+fn test_package_refuses_missing_manifest_and_private_keys_in_project() {
     let dir = tempdir().unwrap();
     let (prod_shell, prod_launcher) = create_dummy_project(dir.path());
 
-    // Without --unsigned -> refused
-    let err = run_package_with_bins(
+    // Private key file inside project folder -> refused
+    fs::write(dir.path().join("leaked.pfx"), b"dummy-pfx").unwrap();
+    let err_key = run_package_with_bins(
         &PackageArgs {
             dir: dir.path().to_path_buf(),
-            unsigned: false,
+            unsigned: true,
             bundle_runtime: false,
             portable_only: true,
+            offline_webview2: false,
         },
         Some(&prod_shell),
         Some(&prod_launcher),
     )
     .unwrap_err();
-    assert!(err.to_string().contains("--unsigned"));
+    assert!(err_key.to_string().contains("private key/certificate file"));
+    fs::remove_file(dir.path().join("leaked.pfx")).unwrap();
 
     // Without dist/wavical-manifest.json -> refused
     fs::remove_file(dir.path().join("dist").join("wavical-manifest.json")).unwrap();
@@ -174,6 +177,7 @@ fn test_package_refuses_missing_manifest_and_non_unsigned() {
             unsigned: true,
             bundle_runtime: false,
             portable_only: true,
+            offline_webview2: false,
         },
         Some(&prod_shell),
         Some(&prod_launcher),
@@ -223,6 +227,7 @@ fn test_package_produces_verified_portable_and_update_zips_and_roundtrips() {
             unsigned: true,
             bundle_runtime: false,
             portable_only: true,
+            offline_webview2: false,
         },
         Some(&prod_shell),
         Some(&prod_launcher),
@@ -346,4 +351,153 @@ fn test_package_produces_verified_portable_and_update_zips_and_roundtrips() {
             .trim(),
         "1.0.0"
     );
+}
+
+#[test]
+fn test_nsis_script_generation_enforces_wp4_rules() {
+    use wavical_cli::nsis::{
+        INSTALLER_MAX_PATH_LEN, NsisScriptParams, WEBVIEW2_BOOTSTRAPPER_URL, generate_nsis_script,
+        sanitize_nsis_string,
+    };
+
+    // Injection / quote / newline rejection
+    assert!(sanitize_nsis_string("app.name", "Bad\"Name").is_err());
+    assert!(sanitize_nsis_string("app.name", "Bad\nName").is_err());
+    assert_eq!(
+        sanitize_nsis_string("app.name", "Price$1").unwrap(),
+        "Price$$1"
+    );
+
+    let params = NsisScriptParams {
+        app_id: "demo-app".to_string(),
+        app_name: "Demo App".to_string(),
+        version: "1.2.3".to_string(),
+        publisher: "Acme Corp".to_string(),
+        description: "Demo".to_string(),
+        app_user_model_id: "Acme-Corp.demo-app".to_string(),
+        launcher_exe: "Demo App.exe".to_string(),
+        shell_exe: "demo-app-shell.exe".to_string(),
+        staging_dir: PathBuf::from(r"C:\proj\out\staging"),
+        out_installer_exe: PathBuf::from(r"C:\proj\out\demo-app-1.2.3-setup-UNSIGNED.exe"),
+        estimated_size_kb: 4096,
+        icon_path: None,
+        file_associations: vec!["wavdemo".to_string()],
+        offline_webview2_exe: None,
+        unsigned: true,
+    };
+
+    let nsi = generate_nsis_script(&params).unwrap();
+    assert!(nsi.contains("Unicode true"));
+    assert!(nsi.contains("RequestExecutionLevel user"));
+    assert!(nsi.contains(r#"InstallDir "$LOCALAPPDATA\Programs\demo-app""#));
+    assert!(nsi.contains(&format!("IntCmp $0 {INSTALLER_MAX_PATH_LEN}")));
+    assert!(
+        nsi.contains(r#"WinShell::SetLnkAUMI "$SMPROGRAMS\Demo App.lnk" "Acme-Corp.demo-app""#)
+    );
+    assert!(nsi.contains(r#"Section /o "Desktop Shortcut" SecDesktop"#));
+    assert!(nsi.contains(r#"WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\demo-app" "QuietUninstallString""#));
+    assert!(nsi.contains(
+        r#"WriteRegStr HKCU "Software\Classes\.wavdemo\OpenWithProgids" "Wavical.demo-app""#
+    ));
+    assert!(nsi.contains(
+        r#"DeleteRegValue HKCU "Software\Classes\.wavdemo\OpenWithProgids" "Wavical.demo-app""#
+    ));
+    assert!(nsi.contains(WEBVIEW2_BOOTSTRAPPER_URL));
+    assert!(nsi.contains("Get-AuthenticodeSignature"));
+    assert!(nsi.contains("--install-handoff"));
+    assert!(nsi.contains("/REMOVE_DATA="));
+    assert!(!nsi.contains("!uninstfinalize"));
+    assert!(!nsi.contains("WriteRegStr HKLM"));
+    assert!(!nsi.contains("DeleteRegKey HKLM"));
+    assert!(nsi.contains(r#"taskkill /IM "Demo App.exe" /T"#));
+    assert!(nsi.contains(r#"taskkill /IM "demo-app-shell.exe" /T"#));
+
+    // Signed mode must include !uninstfinalize before setup is finalized
+    let mut signed_params = params;
+    signed_params.unsigned = false;
+    let signed_nsi = generate_nsis_script(&signed_params).unwrap();
+    assert!(signed_nsi.contains("!uninstfinalize"));
+}
+
+#[test]
+fn test_codesign_refuses_private_keys_and_invalid_thumbprints() {
+    use wavical_cli::codesign::{check_no_private_keys_in_project, validate_thumbprint};
+
+    let dir = tempdir().unwrap();
+    assert!(check_no_private_keys_in_project(dir.path()).is_ok());
+    fs::write(dir.path().join("cert.pfx"), b"secret").unwrap();
+    assert!(check_no_private_keys_in_project(dir.path()).is_err());
+
+    assert!(validate_thumbprint("not-hex").is_err());
+    assert!(validate_thumbprint("0123456789abcdef0123456789abcdef01234567").is_ok());
+}
+
+#[cfg(windows)]
+#[test]
+fn test_throwaway_cert_sign_verify_tamper_and_secret_hygiene() {
+    use std::process::Command;
+    use wavical_cli::codesign::{SignOptions, sign_file, verify_signature};
+
+    struct TestCertGuard(String);
+    impl Drop for TestCertGuard {
+        fn drop(&mut self) {
+            let cmd = format!(
+                "Remove-Item 'Cert:\\CurrentUser\\My\\{}' -Force -ErrorAction SilentlyContinue; Remove-Item 'Cert:\\CurrentUser\\Root\\{}' -Force -ErrorAction SilentlyContinue",
+                self.0, self.0
+            );
+            let _ = Command::new("powershell")
+                .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &cmd])
+                .status();
+        }
+    }
+
+    let ps_create = r#"
+$cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=Wavical WP5 Throwaway Test" -CertStoreLocation "Cert:\CurrentUser\My"
+$store = New-Object System.Security.Cryptography.X509Certificates.X509Store("Root","CurrentUser")
+$store.Open("ReadWrite")
+$store.Add($cert)
+$store.Close()
+Write-Output $cert.Thumbprint
+"#;
+    let out = Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            ps_create,
+        ])
+        .output()
+        .expect("create throwaway test cert");
+    assert!(out.status.success(), "failed to create test cert");
+    let thumbprint = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let _guard = TestCertGuard(thumbprint.clone());
+
+    let dir = tempdir().unwrap();
+    let exe = dir.path().join("test-app.exe");
+    fs::copy(r"C:\Windows\System32\hostname.exe", &exe).unwrap();
+
+    let opts = SignOptions {
+        thumbprint: Some(thumbprint.clone()),
+        timestamp_url: None,
+        project_root: Some(dir.path().to_path_buf()),
+        allow_no_timestamp: true,
+    };
+    sign_file(&exe, &opts).expect("sign with throwaway cert should succeed");
+
+    let info = verify_signature(&exe, false).expect("signed exe should verify");
+    assert!(info.signer.contains("Wavical WP5 Throwaway Test"));
+    assert_eq!(info.thumbprint, thumbprint);
+
+    // Requiring timestamp on non-timestamped test sig must fail
+    assert!(verify_signature(&exe, true).is_err());
+
+    // Tamper 1 byte -> verification must fail
+    let mut bytes = fs::read(&exe).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 0xFF;
+    fs::write(&exe, &bytes).unwrap();
+    let tamper_err = verify_signature(&exe, false).unwrap_err().to_string();
+    assert!(tamper_err.contains("NOT valid"));
+    assert!(!tamper_err.contains("BEGIN PRIVATE KEY"));
 }

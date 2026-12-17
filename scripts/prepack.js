@@ -241,6 +241,17 @@ function prepack({
     console.log(`Copied ${src} -> ${dst}`);
   }
 
+  // Optional WP5: sign npm package's own wavical*.exe binaries when WAVICAL_SIGN_NPM=1
+  if (process.env.WAVICAL_SIGN_NPM === "1" && process.platform === "win32") {
+    const wavicalCli = path.join(binDir, binaryFilename("wavical"));
+    for (const inv of invocations) {
+      const targetExe = path.join(binDir, binaryFilename(inv.binBase));
+      console.log(`Signing ${targetExe}...`);
+      runCheckedFn(wavicalCli, ["sign", targetExe], { cwd: rootDir, env: process.env });
+      runCheckedFn(wavicalCli, ["verify-signature", targetExe], { cwd: rootDir, env: process.env });
+    }
+  }
+
   // d. Run full package verification against bin/ (A10 report does not exist until after npm pack)
   verifyPackageFn({
     packageDir: rootDir,

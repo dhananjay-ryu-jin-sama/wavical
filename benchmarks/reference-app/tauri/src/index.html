@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FieldNote — Overview</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body data-page="home">
+  <header class="topbar">
+    <div class="brand">
+      <img src="./icon.png" alt="FieldNote" class="brand-icon" width="24" height="24">
+      <span>FieldNote</span>
+    </div>
+    <nav class="nav">
+      <a href="./index.html" class="active">Overview</a>
+      <a href="./data.html">API Feed</a>
+      <a href="./tools.html">Native Tools</a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <section class="card">
+      <h1>Overview</h1>
+      <p class="muted">Neutral three-page reference application for desktop packaging benchmarks.</p>
+      <div class="grid">
+        <div class="stat">
+          <div class="stat-label">CDN Library (dayjs)</div>
+          <div class="stat-value" id="cdn-status">Loading...</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Local Test API</div>
+          <div class="stat-value" id="api-status">Pending...</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Runtime Bridge</div>
+          <div class="stat-value" id="bridge-status">Checking...</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Startup Marks</h2>
+      <p id="mark-status" class="muted">Waiting for initial paint and interactive marks...</p>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/dayjs@1.11.13/dayjs.min.js"></script>
+  <script src="./bridge.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

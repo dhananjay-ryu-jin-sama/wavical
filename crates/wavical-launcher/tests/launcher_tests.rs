@@ -397,3 +397,32 @@ fn test_portable_flag_uses_local_data_dir() {
     assert!(log_text.contains("portable=true"));
     assert!(!ignored_local_appdata.exists());
 }
+
+#[test]
+fn test_installer_upgrade_handoff_preserves_previous_and_updates_current() {
+    use wavical_launcher::apply_installer_handoff;
+
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    create_valid_version(root, "demo-app", "1.0.0", b"<h1>v1</h1>");
+    create_valid_version(root, "demo-app", "1.0.1", b"<h1>v2</h1>");
+
+    let updater_dir = root.join("updater");
+    fs::write(updater_dir.join("current"), "1.0.0\n").unwrap();
+    fs::write(updater_dir.join("previous"), "0.9.0\n").unwrap();
+
+    apply_installer_handoff(root, "1.0.1").expect("installer handoff should succeed");
+    assert_eq!(
+        fs::read_to_string(updater_dir.join("current"))
+            .unwrap()
+            .trim(),
+        "1.0.1"
+    );
+    // Task 7: don't touch previous until the new one starts
+    assert_eq!(
+        fs::read_to_string(updater_dir.join("previous"))
+            .unwrap()
+            .trim(),
+        "0.9.0"
+    );
+}

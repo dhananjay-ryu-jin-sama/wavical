@@ -58,6 +58,11 @@ fn main() {
 
     #[cfg(windows)]
     {
+        if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+            // Restrict implicit DLL resolution to System32 to block planted DLLs (e.g. version.dll).
+            println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
+        }
+
         let mut res = winresource::WindowsResource::new();
         let app_name = std::env::var("WAVICAL_EMBED_APP_NAME")
             .ok()

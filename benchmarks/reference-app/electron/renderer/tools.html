@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FieldNote — Native Tools</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body data-page="tools">
+  <header class="topbar">
+    <div class="brand">
+      <img src="./icon.png" alt="FieldNote" class="brand-icon" width="24" height="24">
+      <span>FieldNote</span>
+    </div>
+    <nav class="nav">
+      <a href="./index.html">Overview</a>
+      <a href="./data.html">API Feed</a>
+      <a href="./tools.html" class="active">Native Tools</a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <section class="card">
+      <h1>Native OS Capabilities</h1>
+      <p class="muted">Exercises native file-open dialog and desktop notification through the framework bridge.</p>
+      <div class="actions">
+        <button id="btn-open-file" type="button" class="btn">Open File Dialog...</button>
+        <button id="btn-notify" type="button" class="btn btn-secondary">Send Notification</button>
+      </div>
+      <pre id="tool-output" class="output">Ready.</pre>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/dayjs@1.11.13/dayjs.min.js"></script>
+  <script src="./bridge.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

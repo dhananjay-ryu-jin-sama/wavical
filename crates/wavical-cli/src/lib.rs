@@ -2,8 +2,10 @@
 
 pub mod allowlist_suggest;
 pub mod backend_build;
+pub mod codesign;
 pub mod extractor;
 pub mod html_scan;
+pub mod nsis;
 pub mod package;
 pub mod runtime;
 mod sha256;
@@ -104,6 +106,43 @@ pub enum Commands {
 
     /// Package a built Wavical application into portable zip and update payload (Phase 5)
     Package(PackageArgs),
+
+    /// Code-sign an executable or installer with Authenticode + RFC 3161 timestamp (Phase 5 WP5)
+    Sign(SignArgs),
+
+    /// Verify an Authenticode signature and print signer, thumbprint, and timestamp (Phase 5 WP5)
+    #[command(name = "verify-signature")]
+    VerifySignature(VerifySignatureArgs),
+}
+
+/// Arguments for `wavical sign <file>`.
+#[derive(Args, Debug, Clone, PartialEq, Eq)]
+pub struct SignArgs {
+    /// Executable or installer file to sign
+    pub file: PathBuf,
+
+    /// SHA-1 certificate thumbprint in the Windows OS certificate store (or WAVICAL_SIGN_THUMBPRINT)
+    #[arg(long)]
+    pub thumbprint: Option<String>,
+
+    /// RFC 3161 timestamp authority URL (or WAVICAL_TIMESTAMP_URL)
+    #[arg(long)]
+    pub timestamp_url: Option<String>,
+
+    /// Project root to scan for forbidden private key files (defaults to current directory)
+    #[arg(long)]
+    pub project_dir: Option<PathBuf>,
+}
+
+/// Arguments for `wavical verify-signature <file>`.
+#[derive(Args, Debug, Clone, PartialEq, Eq)]
+pub struct VerifySignatureArgs {
+    /// Executable or installer file to verify
+    pub file: PathBuf,
+
+    /// Allow signatures without an RFC 3161 timestamp (for offline self-signed test certs only)
+    #[arg(long)]
+    pub allow_no_timestamp: bool,
 }
 
 /// Arguments for `wavical package`.
@@ -124,6 +163,10 @@ pub struct PackageArgs {
     /// Produce portable zip and update payload only (skip installer)
     #[arg(long)]
     pub portable_only: bool,
+
+    /// Bundle offline WebView2 standalone installer (x64) inside setup.exe
+    #[arg(long)]
+    pub offline_webview2: bool,
 }
 
 /// Arguments for `wavical doctor`.
@@ -2987,6 +3030,9 @@ pub fn main_entry() -> ExitCode {
                 );
                 println!("  Update payload:  {}", outputs.update_zip.display());
                 println!("  Update manifest: {}", outputs.update_manifest.display());
+                if let Some(ref setup) = outputs.setup_exe {
+                    println!("  Installer:       {}", setup.display());
+                }
                 ExitCode::SUCCESS
             }
             Err(err) => {
@@ -2994,6 +3040,48 @@ pub fn main_entry() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Commands::Sign(args) => {
+            let project_root = args
+                .project_dir
+                .clone()
+                .or_else(|| std::env::current_dir().ok());
+            let mut opts = codesign::SignOptions::default();
+            if args.thumbprint.is_some() {
+                opts.thumbprint = args.thumbprint.clone();
+            }
+            if args.timestamp_url.is_some() {
+                opts.timestamp_url = args.timestamp_url.clone();
+            }
+            opts.project_root = project_root;
+            match codesign::sign_file(&args.file, &opts) {
+                Ok(()) => {
+                    println!("✓ Signed {}", args.file.display());
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("error: {err}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Commands::VerifySignature(args) => {
+            match codesign::verify_signature(&args.file, !args.allow_no_timestamp) {
+                Ok(info) => {
+                    println!("✓ Valid signature on {}", args.file.display());
+                    println!("  Signer:     {}", info.signer);
+                    println!("  Thumbprint: {}", info.thumbprint);
+                    println!(
+                        "  Timestamp:  {}",
+                        info.timestamp.as_deref().unwrap_or("none")
+                    );
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("error: {err}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
     }
 }
 

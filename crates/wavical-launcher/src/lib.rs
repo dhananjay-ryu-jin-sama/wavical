@@ -606,7 +606,10 @@ pub fn build_shell_command(verified: &VerifiedLaunch, file_args: &[String]) -> C
 
 /// Apply an installer upgrade handoff: validate `new_version`, verify its files, and atomically
 /// update `updater/current` without touching `updater/previous` or user data (WP4 Task 7).
-pub fn apply_installer_handoff(install_root: &Path, new_version: &str) -> Result<(), LauncherError> {
+pub fn apply_installer_handoff(
+    install_root: &Path,
+    new_version: &str,
+) -> Result<(), LauncherError> {
     let (updater_dir, _) = validate_updater_layout(install_root)?;
     let _ = verify_version_dir(&updater_dir, new_version)?;
     atomic_write_bytes(

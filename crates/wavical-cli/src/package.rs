@@ -11,7 +11,9 @@ use wavical_protocol::validate_archive_entry_path;
 use zip::CompressionMethod;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
-use crate::{CliError, PackageArgs, WavicalManifest, find_wavical_shell, sha256, signer};
+use crate::{
+    CliError, PackageArgs, WavicalManifest, codesign, find_wavical_shell, nsis, sha256, signer,
+};
 
 /// Plan §1.8: warn when staged package size exceeds 100 MB (excluding AI models).
 pub const PACKAGE_SIZE_WARNING_BYTES: u64 = 100 * 1024 * 1024;
@@ -23,6 +25,8 @@ pub struct PackageOutputs {
     pub portable_zip: PathBuf,
     pub update_zip: PathBuf,
     pub update_manifest: PathBuf,
+    pub installer_script: Option<PathBuf>,
+    pub setup_exe: Option<PathBuf>,
     pub total_staged_bytes: u64,
     pub unsigned: bool,
 }
@@ -280,12 +284,7 @@ pub fn run_package_with_bins(
         )));
     }
 
-    if !args.unsigned {
-        return Err(CliError::SecurityError(
-            "code signing is not configured yet (WP5); pass --unsigned to produce -UNSIGNED packages"
-                .to_string(),
-        ));
-    }
+    codesign::check_no_private_keys_in_project(&project_root)?;
 
     let dist_dir = project_root.join("dist");
     let dist_manifest_path = dist_dir.join("wavical-manifest.json");
@@ -333,7 +332,7 @@ pub fn run_package_with_bins(
         Some(p) => p.to_path_buf(),
         None => find_wavical_shell()?,
     };
-    let shell_sha256 = ensure_production_shell_binary(&shell_bin)?;
+    let _ = ensure_production_shell_binary(&shell_bin)?;
     let launcher_bin = match launcher_bin_override {
         Some(p) => p.to_path_buf(),
         None => find_wavical_launcher()?,
@@ -358,8 +357,8 @@ pub fn run_package_with_bins(
     } else {
         config.app_name().to_string()
     };
-    total_staged_bytes = total_staged_bytes
-        .saturating_add(fs::copy(&launcher_bin, staging_dir.join(&launcher_name))?);
+    let staged_launcher = staging_dir.join(&launcher_name);
+    fs::copy(&launcher_bin, &staged_launcher)?;
 
     // 2. Copy production shell -> out/staging/updater/versions/<v>/<appId>-shell.exe
     let shell_name = if cfg!(windows) {
@@ -367,8 +366,25 @@ pub fn run_package_with_bins(
     } else {
         format!("{}-shell", config.app_id)
     };
-    total_staged_bytes =
-        total_staged_bytes.saturating_add(fs::copy(&shell_bin, version_dir.join(&shell_name))?);
+    let staged_shell = version_dir.join(&shell_name);
+    fs::copy(&shell_bin, &staged_shell)?;
+
+    // Sign launcher and shell BEFORE computing hashes, portable zip, update payload, or installer (WP5 Task 3)
+    let sign_opts = codesign::SignOptions {
+        project_root: Some(project_root.clone()),
+        ..Default::default()
+    };
+    if !args.unsigned {
+        codesign::sign_file(&staged_launcher, &sign_opts)?;
+        codesign::verify_signature(&staged_launcher, !sign_opts.allow_no_timestamp)?;
+        codesign::sign_file(&staged_shell, &sign_opts)?;
+        codesign::verify_signature(&staged_shell, !sign_opts.allow_no_timestamp)?;
+    }
+
+    let shell_sha256 = ensure_production_shell_binary(&staged_shell)?;
+    total_staged_bytes = total_staged_bytes
+        .saturating_add(fs::metadata(&staged_launcher)?.len())
+        .saturating_add(fs::metadata(&staged_shell)?.len());
 
     // 3. Copy dist/ -> out/staging/updater/versions/<v>/app/
     total_staged_bytes =
@@ -508,17 +524,74 @@ pub fn run_package_with_bins(
     let _ = fs::remove_file(&notes_tmp);
     manifest_res.map_err(|e| CliError::SecurityError(format!("release manifest error: {e}")))?;
 
-    if !args.portable_only {
-        eprintln!(
-            "note: installer packaging (.exe setup) will be added in WP4; portable zip and update payload created."
-        );
-    }
+    let (installer_script, setup_exe) = if !args.portable_only {
+        let offline_wv2 = if args.offline_webview2 {
+            let candidate = std::env::var_os("WAVICAL_WEBVIEW2_STANDALONE")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| {
+                    std::env::var_os("LOCALAPPDATA")
+                        .map(PathBuf::from)
+                        .unwrap_or_else(|| PathBuf::from("."))
+                        .join("Wavical")
+                        .join("cache")
+                        .join("MicrosoftEdgeWebView2RuntimeInstallerX64.exe")
+                });
+            if !candidate.is_file() {
+                return Err(CliError::IoError(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    format!(
+                        "--offline-webview2 requires MicrosoftEdgeWebView2RuntimeInstallerX64.exe at '{}' (download from {} or set WAVICAL_WEBVIEW2_STANDALONE)",
+                        candidate.display(),
+                        nsis::WEBVIEW2_STANDALONE_X64_URL
+                    ),
+                )));
+            }
+            Some(candidate)
+        } else {
+            None
+        };
+
+        let setup_path = out_dir.join(format!("{}-{}-setup{suffix}.exe", config.app_id, version));
+        let nsis_params = nsis::build_nsis_params(
+            &config,
+            &project_root,
+            &staging_dir,
+            &setup_path,
+            total_staged_bytes,
+            offline_wv2,
+            args.unsigned,
+        )?;
+        let nsis_script_text = nsis::generate_nsis_script(&nsis_params)?;
+        let nsis_script_path = staging_dir.join("installer.nsi");
+        fs::write(&nsis_script_path, nsis_script_text)?;
+
+        if let Some(makensis) = nsis::find_makensis() {
+            nsis::compile_nsis(&makensis, &nsis_script_path)?;
+            if !args.unsigned {
+                codesign::sign_file(&setup_path, &sign_opts)?;
+                codesign::verify_signature(&setup_path, !sign_opts.allow_no_timestamp)?;
+            }
+            (Some(nsis_script_path), Some(setup_path))
+        } else {
+            return Err(CliError::IoError(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!(
+                    "NSIS makensis.exe not found; generated '{}' — install NSIS or pass --portable-only",
+                    nsis_script_path.display()
+                ),
+            )));
+        }
+    } else {
+        (None, None)
+    };
 
     Ok(PackageOutputs {
         staging_dir,
         portable_zip,
         update_zip,
         update_manifest,
+        installer_script,
+        setup_exe,
         total_staged_bytes,
         unsigned: args.unsigned,
     })

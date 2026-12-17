@@ -1,0 +1,20 @@
+[workspace]
+
+[package]
+name = "bench-fieldnote-tauri"
+version = "1.0.0"
+description = "Neutral reference benchmark application (Tauri)"
+authors = ["BenchLab"]
+edition = "2021"
+
+[lib]
+name = "bench_fieldnote_tauri_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"

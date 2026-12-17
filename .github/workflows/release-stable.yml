@@ -141,6 +141,35 @@ jobs:
             if (Test-Path $keyPath) { Remove-Item $keyPath -Force }
           }
 
+      - name: Code-sign Windows binaries (production or dry-run throwaway cert)
+        shell: pwsh
+        env:
+          WAVICAL_SIGN_THUMBPRINT: ${{ secrets.WAVICAL_SIGN_THUMBPRINT }}
+          WAVICAL_TIMESTAMP_URL: ${{ vars.WAVICAL_TIMESTAMP_URL || 'http://timestamp.digicert.com' }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $stableDir = Join-Path $env:RUNNER_TEMP "stable-dist"
+          $workDir = Join-Path $env:RUNNER_TEMP "sign-verify"
+          New-Item -ItemType Directory -Force -Path $workDir | Out-Null
+          Expand-Archive -Path (Join-Path $stableDir "wavical-v${{ inputs.stable_version }}-windows-x86_64.zip") -DestinationPath $workDir -Force
+          $wavicalExe = Get-ChildItem -Path $workDir -Filter "wavical.exe" -Recurse | Select-Object -First 1 -ExpandProperty FullName
+          if (${{ inputs.dry_run == true }}) {
+            $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=Wavical DryRun Test" -CertStoreLocation "Cert:\CurrentUser\My"
+            try {
+              Get-ChildItem -Path $workDir -Filter "*.exe" -Recurse | ForEach-Object {
+                & $wavicalExe sign $_.FullName --thumbprint $cert.Thumbprint --timestamp-url $env:WAVICAL_TIMESTAMP_URL
+              }
+            } finally {
+              Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -Force -ErrorAction SilentlyContinue
+            }
+          } else {
+            if (-not $env:WAVICAL_SIGN_THUMBPRINT) { throw "WAVICAL_SIGN_THUMBPRINT secret is required in production environment" }
+            Get-ChildItem -Path $workDir -Filter "*.exe" -Recurse | ForEach-Object {
+              & $wavicalExe sign $_.FullName
+              & $wavicalExe verify-signature $_.FullName
+            }
+          }
+
       - name: Upload promoted stable artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "scripts": ["https://cdn.jsdelivr.net"],
+  "connect": ["http://127.0.0.1:18420"],
+  "localExceptions": [
+    {
+      "origin": "http://127.0.0.1:18420",
+      "reason": "local benchmark test API"
+    }
+  ]
+}

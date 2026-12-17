@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FieldNote — API Feed</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body data-page="data">
+  <header class="topbar">
+    <div class="brand">
+      <img src="./icon.png" alt="FieldNote" class="brand-icon" width="24" height="24">
+      <span>FieldNote</span>
+    </div>
+    <nav class="nav">
+      <a href="./index.html">Overview</a>
+      <a href="./data.html" class="active">API Feed</a>
+      <a href="./tools.html">Native Tools</a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <section class="card">
+      <div class="row-between">
+        <h1>Local Test API Feed</h1>
+        <button id="btn-refresh" type="button" class="btn">Refresh Feed</button>
+      </div>
+      <p id="feed-meta" class="muted">Fetching from http://127.0.0.1:18420/api/items...</p>
+      <table class="table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Title</th>
+            <th>Category</th>
+            <th>Timestamp</th>
+          </tr>
+        </thead>
+        <tbody id="feed-body"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/dayjs@1.11.13/dayjs.min.js"></script>
+  <script src="./bridge.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
