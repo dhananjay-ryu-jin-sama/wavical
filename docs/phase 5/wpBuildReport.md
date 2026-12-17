@@ -1,4 +1,4 @@
-# Wavical Phase 5 — Work Package Build & Verification Report (`WP1`–`WP7`)
+# Wavical Phase 5 — Work Package Build & Verification Report (`WP1`–`WP8`)
 
 - **Generated:** 2026-12-17
 - **Baseline:** `wavical@1.2.2` (`c111dab`)
@@ -21,6 +21,7 @@
 | **WP5** | Code Signing (`wavical sign`, `verify-signature`, CI, `WAVICAL_SIGN_NPM=1`) | Complete | `node --check scripts/prepack.js`, `fmt`, `clippy -D warnings`, `cargo check -p wavical-cli --tests` | `package_tests` throwaway-cert sign/verify/tamper test execution blocked at link (`LNK1181: legacy_stdio_definitions.lib`) |
 | **WP6** | VM End-to-End Script (`scripts/e2e-phase5-vm.ps1`) | Complete | PowerShell AST parse check (`0 errors`) | User's local run failed because `cargo build --release` lacked MSVC `link.exe`/`msvcrt.lib`/`legacy_stdio_definitions.lib`, causing script to fall back to pre-Phase-5 `bin\wavical.exe` (`1.2.2`) |
 | **WP7** | Benchmark (`FieldNote`: Wavical vs. Electron vs. Tauri) | Complete (pending VM run) | PowerShell AST (`run.ps1`, `package-all.ps1`), `node --check` (7 JS files), `fmt`, `wavical-config` (55+1), `wavical-ipc` (107), `wavical-launcher` (9), `wavical-protocol` (42) | `clippy` & `wavical-audit` failed at link (`link.exe` not found / `LNK1181`), `bin\wavical.exe build-safe` failed (`1.2.2` lacks `app` field), and live packaging/run blocked by missing MSVC `x64` CRT & `makensis.exe` |
+| **WP8** | Integration, Attack Bench, Docs, Self-Review & Mutation Proofs | Complete | `fmt`, `clippy -D warnings`, `wavical-config` (55+1), `wavical-ipc` (108), `wavical-launcher` (9), `wavical-protocol` (42), `attack-bench-phase5.ps1` (7/7 launcher attacks PASS), 3/3 launcher/IPC mutation proofs | `wavical-audit` & `package_tests` execution blocked at link (`LNK1181: legacy_stdio_definitions.lib`); installer-in-Downloads, running-app upgrade/uninstall, 2nd-user ACL & leftover-diff require VM with MSVC CRT + `makensis.exe` |
 
 ---
 
@@ -149,6 +150,23 @@
 
 ---
 
+### WP8 — Integration, Attack Bench, Docs, Self-Review & Mutation Proofs
+- **Deliverables:**
+  - Hostile self-review fixes: `/DEPENDENTLOADFLAG:0x800` DLL search-order hardening in [crates/wavical-launcher/build.rs](../../crates/wavical-launcher/build.rs) & [crates/wavical-shell/build.rs](../../crates/wavical-shell/build.rs); `{launcher_exe}` running-process close in [crates/wavical-cli/src/nsis.rs](../../crates/wavical-cli/src/nsis.rs) + assertions in [package_tests.rs](../../crates/wavical-cli/tests/package_tests.rs); pointer-traversal unit test `test_pointer_traversal_and_unsafe_version_dir_rejected` in [updater_launch.rs](../../crates/wavical-ipc/src/updater_launch.rs).
+  - Attack bench: [scripts/attack-bench-phase5.ps1](../../scripts/attack-bench-phase5.ps1).
+  - Docs: [docs/PACKAGING.md](../PACKAGING.md) (incl. Combined Phase 5 Manual Checklist), [docs/UPDATER.md](../UPDATER.md), [docs/SECURITY_MODEL.md](../SECURITY_MODEL.md), [README.md](../../README.md) (`Shipping your app`), [CHANGELOG.md](../../CHANGELOG.md).
+- **Pass Cases:**
+  - `cargo fmt --all --check` → exit `0`.
+  - `cargo clippy --workspace -- -D warnings` (with MSVC `Hostx86\x64` PATH/LIB + `+crt-static`) → exit `0` (`0` warnings).
+  - `cargo test -p wavical-launcher -p wavical-config -p wavical-ipc -p wavical-protocol` → **55+1** (`wavical-config`), **108** (`wavical-ipc`), **9** (`wavical-launcher`), **42** (`wavical-protocol`) all passed.
+  - `.\scripts\attack-bench-phase5.ps1` → **7/7** automated launcher attack cases passed (planted `version.dll`, junction in `versions\`, `current` = `..\..\evil` / `C:\Windows\System32` / `\\server\share\evil`, tampered `index.html`, tampered shell).
+  - **Mutation proofs:** Disabling pointer-traversal check (`updater_launch.rs`), shell SHA-256 check (`wavical-launcher`), and asset SHA-256 check (`wavical-launcher`) each caused the matching test to fail, then passed after restore.
+- **Blocked / Manual on VM:**
+  - `cargo test -p wavical-audit -- --include-ignored` & `package_tests` execution (including dev-shell exclusion, signature verification, and HKCU-only mutation proofs) blocked at link by `LNK1181: legacy_stdio_definitions.lib`.
+  - Installer-in-`Downloads\` (`version.dll` + `App & Test (日本語)`), running-app upgrade/uninstall, 2nd-user ACL write test, and leftover-diff check require VM with MSVC CRT + `makensis.exe`.
+
+---
+
 ## How to Unblock & Run Everything Cleanly
 
 1. **Fix MSVC C++ `x64` CRT on this machine (or use a clean Windows VM / GitHub Actions `windows-latest`):**
@@ -170,4 +188,8 @@
    ```powershell
    .\benchmarks\package-all.ps1
    .\benchmarks\run.ps1 -Runs 10 -InstallApps -OutputPath .\benchmarks\results.json
+   ```
+5. **Run WP8 Attack Bench against the built installer:**
+   ```powershell
+   .\scripts\attack-bench-phase5.ps1 -InstallerExe .\out\<appId>-<version>-setup-UNSIGNED.exe
    ```

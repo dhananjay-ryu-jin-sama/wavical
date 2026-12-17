@@ -237,7 +237,7 @@ Phase 3 introduces local and cloud AI inference (`ai.chat`), semantic indexation
 
 ### 7.1 Mode Lock & Baseline Invariants
 - **Build-time mode lock:** Built apps read `mode` (`open`, `safe`, `ultra-safe`) strictly from `wavical-manifest.json`; CLI flags and environment variables cannot loosen a built app. Missing/invalid manifests fall closed to `ultra-safe` and log `"manifest has no mode: app runs in ultra-safe"` to `%LOCALAPPDATA%\Wavical\apps\<appId>\logs\shell.log`. For `safe` builds, `wavical-shell` verifies `wavical.allowlist.json` against `manifest.allowlistSha256` before creating any window or webview and refuses to start on mismatch.
-- **Local file modification boundary (pre-Phase 5):** Until Phase 5 adds code signing and install-folder permissions, an installed app's local files on disk (such as `dist/` assets, `wavical-manifest.json`, and `wavical.allowlist.json`) can still be edited by the same Windows user. App updates delivered through the Phase 4 updater are protected end-to-end by the Ed25519 signature over `manifest.json` (`payloadSha256` covering the release archive containing both `wavical-manifest.json` and `wavical.allowlist.json`).
+- **Local file modification boundary:** Phase 5 mitigates local file tampering and binary substitution through Authenticode code signing (`wavical sign` / `wavical verify-signature`) on the launcher, production shell, installer, and uninstaller, combined with pre-launch SHA-256 verification of `<appId>-shell.exe`, `wavical.allowlist.json` (in `safe` mode), and every asset in `wavical-manifest.json` inside `wavical-launcher` (falling back to `previous` on failure). App updates delivered through the Phase 4 updater remain protected end-to-end by Ed25519 signatures over `manifest.json`.
 - **Non-negotiable baseline (all modes):** Default-deny capability model; Rust-enforced IPC origin check (`app_origin`, `remoteUrl` where allowed, `dev.url` in dev commands only; never iframes/popups/workers); blocked schemes (`file:`, `javascript:`, `data:`, `blob:`, `ftp:`, `ms-*`); no devtools in release; TLS certificate errors fail closed with no bypass option; `http:`/`ws:` only via explicit `localExceptions` (refused in `ultra-safe`); one validated `openExternal` function (`https:` only, <= 2,048 chars, 5 calls / 10s / window); `object-src 'none'`.
 
 ### 7.2 Serve-Time Integrity & `wavical vendor`
@@ -248,3 +248,13 @@ Phase 3 introduces local and cloud AI inference (`ai.chat`), semantic indexation
 1. **WebRTC (`RTCPeerConnection` ICE/STUN UDP):** CSP `connect-src 'self'` does not govern WebRTC, and WebView2 CLI flags did not block STUN UDP packets in WP1 testing.
 2. **Runtime-injected `<link rel="preconnect">` / `<link rel="dns-prefetch">`:** Not blocked by CSP or `--disable-preconnect`.
 3. **Evergreen WebView2 runtime background traffic:** Microsoft Edge WebView2 component/telemetry traffic occurs outside page CSP.
+
+---
+
+## 8. Packaging, Launcher & Code Signing Security Model (Phase 5)
+
+- **Per-user install & HKCU isolation:** Default installs target `%LOCALAPPDATA%\Programs\<appId>\` with `RequestExecutionLevel user` (no UAC elevation, no services, no drivers, no scheduled tasks) and write only `HKCU` registry keys. Per-machine installs disable self-update.
+- **Production-only shell enforcement:** `wavical package` verifies that the packaged shell is never `wavical-shell-dev`, `test-hooks`, `test-probe`, or any binary from `target/dev-shell*`.
+- **DLL search-order hardening:** Both `wavical-launcher` and `wavical-shell` link with `/DEPENDENTLOADFLAG:0x800` (`LOAD_LIBRARY_SEARCH_SYSTEM32`) on MSVC to prevent planted DLLs (such as `version.dll`) in the app folder from loading.
+- **Containment & pointer validation:** `wavical-launcher` validates `updater\` and `versions\` containment (`fs::canonicalize`), rejects traversal/UNC/drive/reserved pointer names, refuses junctions escaping `versions\`, and verifies `package.json`, shell SHA-256, and all manifest asset SHA-256 digests before spawning.
+- **Code signing hygiene:** `wavical sign` and `wavical package` require RFC 3161 SHA-256 timestamping, refuse private key/certificate files inside the project tree, and clearly label unsigned artifacts with `-UNSIGNED`.

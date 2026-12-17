@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased] - Phase 5 (Packaging & Distribution)
+
+### Added
+- **App identity & launcher (`wavical-launcher`):** New `#![forbid(unsafe_code)]` launcher crate with `app.*` config fields (`name`, `version`, `publisher`, `icon`, `description`, `appUserModelId`), `prepare_launch` integration, pre-launch shell & manifest asset SHA-256 verification with automatic fallback to `previous`, rename-and-swap launcher self-replacement, portable mode (`portable.flag` -> `data\`), and `/DEPENDENTLOADFLAG:0x800` DLL search-order hardening.
+- **Packaging (`wavical package`):** Generates signed (or `--unsigned` `-UNSIGNED`-labelled) per-user NSIS Windows installers (`-setup.exe`), portable zips (`-portable.zip`), and Phase 4 update payloads (`update/<version>.zip`), enforcing production-only `wavical-shell.exe` exclusion of dev/test-hook binaries.
+- **NSIS installer & uninstaller:** Non-elevated per-user install to `%LOCALAPPDATA%\Programs\<appId>\`, 200-char path limit, Start Menu shortcut with `AppUserModelID`, HKCU uninstall & file-association keys, WebView2 detection with Authenticode-verified Evergreen bootstrapper download (or `--offline-webview2`), silent `/S` flags, running-app handling for both shell and launcher, and upgrade handoff (`--install-handoff`).
+- **Code signing (`wavical sign`, `wavical verify-signature`):** Authenticode signing with mandatory RFC 3161 SHA-256 timestamping, project-tree private-key refusal, and protected CI signing support.
+- **Benchmark & Attack Bench:** Neutral `FieldNote` reference app (`benchmarks/reference-app/`) across Wavical, Electron `45.7.0`, and Tauri `2.13.1` with `benchmarks/run.ps1`, `docs/BENCHMARK.md`, `docs/PACKAGING.md`, `scripts/e2e-phase5-vm.ps1`, and `scripts/attack-bench-phase5.ps1`.
+
 ## [1.2.2] - 2026-12-01
 
 ### Fixed

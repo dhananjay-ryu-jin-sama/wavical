@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
 Phase 5 WP8 Attack Bench script for Windows VM / local verification.
 Tests launcher layout/integrity attacks, planted DLLs, special-character paths,
@@ -129,6 +129,7 @@ try {
             shellExe = "attack-app-shell.exe"
             shellSha256 = $shellSha
             shellVersion = "1.2.2"
+            shellCommit = "c111dab"
             mode = "ultra-safe"
         } | ConvertTo-Json | Set-Content (Join-Path $vDir "package.json")
 

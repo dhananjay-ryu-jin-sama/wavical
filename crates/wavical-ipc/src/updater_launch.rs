@@ -290,3 +290,40 @@ pub fn mark_app_ready_state(updater_dir: &Path, version: &str) -> Result<(), Lau
     atomic_write_bytes(&health_path, &json)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_pointer_traversal_and_unsafe_version_dir_rejected() {
+        let base = std::env::temp_dir().join(format!("wavical-ipc-ptr-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let updater_dir = base.join("updater");
+        let versions_dir = updater_dir.join("versions");
+        fs::create_dir_all(&versions_dir).unwrap();
+        let evil_dir = base.join("evil");
+        fs::create_dir_all(&evil_dir).unwrap();
+
+        for bad in &[
+            r"..\..\evil",
+            "../evil",
+            r"C:\Windows\System32",
+            r"\\server\share\evil",
+            "CON",
+            "1.0.0:stream",
+        ] {
+            assert!(
+                validate_safe_version_dir_name(bad).is_err(),
+                "must reject unsafe version dir name '{bad}'"
+            );
+            assert!(
+                resolve_contained_version_dir(&updater_dir, bad).is_err(),
+                "must reject traversal/unsafe path '{bad}'"
+            );
+        }
+
+        assert!(resolve_contained_version_dir(&updater_dir, "1.0.0").is_ok());
+        let _ = fs::remove_dir_all(&base);
+    }
+}

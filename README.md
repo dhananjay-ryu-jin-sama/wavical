@@ -394,6 +394,28 @@ const res = await window.wavical.invoke('backend.invoke', {
 
 ---
 
+## Shipping your app
+
+After building `dist/` with `wavical build --allow-open`, `wavical build-safe`, or `wavical build-ultra-safe`, package your Windows installer, portable zip, and Phase 4 update archive:
+
+```powershell
+# Signed per-user installer, portable zip, and update payload
+wavical package
+
+# Unsigned local build (outputs are clearly labelled -UNSIGNED)
+wavical package --unsigned
+
+# Sign or verify an individual binary
+wavical sign .\out\my-app-1.0.0-setup.exe
+wavical verify-signature .\out\my-app-1.0.0-setup.exe
+```
+
+- **Per-user install by default:** Installs to `%LOCALAPPDATA%\Programs\<appId>\` without UAC elevation so the Phase 4 updater can write safely.
+- **Silent IT install / uninstall:** `.\my-app-1.0.0-setup.exe /S` and `"$env:LOCALAPPDATA\Programs\my-app\uninstall.exe" /S` (pass `/REMOVE_DATA=1` to also delete `%LOCALAPPDATA%\Wavical\apps\<appId>\`).
+- **Full guide:** See [`docs/PACKAGING.md`](docs/PACKAGING.md) for layout, code signing, WebView2 (`--offline-webview2`), portable mode, and upgrade handoff details.
+
+---
+
 ## 🗺️ Roadmap
 
 | Phase | Focus | Status |
@@ -417,6 +439,7 @@ Full breakdown: [`ROADMAP.md`](ROADMAP.md)
 - **Network Modes (`open` / `safe` / `ultra-safe`):** [`docs/NETWORK_MODES.md`](docs/NETWORK_MODES.md) and [`docs/VENDOR.md`](docs/VENDOR.md)
 - **AI Privacy & Cloud Consent:** [`docs/AI_PRIVACY.md`](docs/AI_PRIVACY.md)
 - **Backend Sandbox & Auto-Updater:** [`docs/BACKEND.md`](docs/BACKEND.md) and [`docs/UPDATER.md`](docs/UPDATER.md)
+- **Packaging & Distribution:** [`docs/PACKAGING.md`](docs/PACKAGING.md) and [`docs/BENCHMARK.md`](docs/BENCHMARK.md)
 - **Release & Publishing Pipeline:** [`docs/RELEASING.md`](docs/RELEASING.md)
 
 ### AI Model Licensing

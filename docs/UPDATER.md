@@ -66,3 +66,12 @@ If a private key is **lost** (not compromised) and no `"next"` key was pre-embed
 - **Two-Strike Rollback:** On `updater.apply` or restart, `previous` is kept on disk and `current` switches atomically. If the new version fails to report ready for 2 consecutive launches (`MAX_UPDATE_HEALTH_FAILURES = 2`), the launcher automatically restores `current` to `previous` and logs `updater.rollback`.
 - **Page API:** `updater.check` returns `{ available, version, notes }` and `updater.apply` applies a verified staged update. Neither accepts parameters from the page.
 
+---
+
+## 5. Phase 5 Launcher & Installer Integration
+
+- **Stable Launcher (`<AppName>.exe`):** Installed at `%LOCALAPPDATA%\Programs\<appId>\<AppName>.exe`. On every start, it validates `updater\` containment, runs `prepare_launch`, verifies `versions\<v>\package.json`, `<appId>-shell.exe` SHA-256, and every asset in `app\wavical-manifest.json`, then spawns the shell.
+- **Rare Launcher Self-Replacement:** When a staged update ships a higher `launcherVersion`, the launcher renames itself to `<AppName>.exe.old`, writes and verifies the new `<AppName>.exe`, spawns it, and deletes `.old` only after a successful start.
+- **Installer Upgrade Handoff:** Re-running the NSIS installer writes `versions\<new>\` and invokes `<AppName>.exe --install-handoff <new>` so `previous` and user data stay intact.
+- **Portable Mode:** When `portable.flag` is present, self-update is off by default (`updater.portable: "off" | "in-place"`). See [PACKAGING.md](PACKAGING.md).
+
