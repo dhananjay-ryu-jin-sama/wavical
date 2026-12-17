@@ -1,0 +1,8 @@
+crates/wavical-launcher/src/lib.rs:124:5: replace validate_updater_layout -> Result<(PathBuf, PathBuf), LauncherError> with Ok((Default::default(), Default::default()))
+crates/wavical-launcher/src/lib.rs:124:8: delete ! in validate_updater_layout
+crates/wavical-launcher/src/lib.rs:131:8: delete ! in validate_updater_layout
+crates/wavical-launcher/src/lib.rs:137:8: delete ! in validate_updater_layout
+crates/wavical-launcher/src/lib.rs:137:65: replace == with != in validate_updater_layout
+crates/wavical-launcher/src/lib.rs:144:8: delete ! in validate_updater_layout
+crates/wavical-launcher/src/lib.rs:150:8: delete ! in validate_updater_layout
+crates/wavical-launcher/src/lib.rs:150:70: replace == with != in validate_updater_layout

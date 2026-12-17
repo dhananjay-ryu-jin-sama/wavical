@@ -1,793 +1,1505 @@
 [
   {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace * with +\n@@ -12,17 +12,17 @@\n use std::path::PathBuf;\n use std::sync::RwLock;\n use thiserror::Error;\n \n /// Maximum number of file grants permitted concurrently for a single window.\n pub const MAX_GRANTS_PER_WINDOW: usize = 64;\n \n /// Maximum allowable file size for `fs.readGranted` (10 MB named constant).\n-pub const MAX_READ_GRANTED_BYTES: usize = 10 * 1024 * 1024;\n+pub const MAX_READ_GRANTED_BYTES: usize = 10 * 1024 + /* ~ changed by cargo-mutants ~ */ 1024;\n \n /// Maximum allowable payload size for `fs.writeGranted` (10 MB named constant).\n pub const MAX_WRITE_GRANTED_BYTES: usize = 10 * 1024 * 1024;\n \n /// Generic error message returned when a grant lookup or operation fails.\n pub const GENERIC_GRANT_ERROR: &str = \"Grant operation failed\";\n \n /// Generic error message returned when a filesystem operation fails.\n",
-    "file": "crates/wavical-ipc/src/grants.rs",
-    "function": null,
-    "genre": "BinaryOperator",
-    "name": "crates/wavical-ipc/src/grants.rs:20:53: replace * with +",
-    "package": "wavical-ipc",
-    "replacement": "+",
-    "span": {
-      "end": {
-        "column": 54,
-        "line": 20
-      },
-      "start": {
-        "column": 53,
-        "line": 20
-      }
-    }
-  },
-  {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace * with /\n@@ -12,17 +12,17 @@\n use std::path::PathBuf;\n use std::sync::RwLock;\n use thiserror::Error;\n \n /// Maximum number of file grants permitted concurrently for a single window.\n pub const MAX_GRANTS_PER_WINDOW: usize = 64;\n \n /// Maximum allowable file size for `fs.readGranted` (10 MB named constant).\n-pub const MAX_READ_GRANTED_BYTES: usize = 10 * 1024 * 1024;\n+pub const MAX_READ_GRANTED_BYTES: usize = 10 * 1024 / /* ~ changed by cargo-mutants ~ */ 1024;\n \n /// Maximum allowable payload size for `fs.writeGranted` (10 MB named constant).\n pub const MAX_WRITE_GRANTED_BYTES: usize = 10 * 1024 * 1024;\n \n /// Generic error message returned when a grant lookup or operation fails.\n pub const GENERIC_GRANT_ERROR: &str = \"Grant operation failed\";\n \n /// Generic error message returned when a filesystem operation fails.\n",
-    "file": "crates/wavical-ipc/src/grants.rs",
-    "function": null,
-    "genre": "BinaryOperator",
-    "name": "crates/wavical-ipc/src/grants.rs:20:53: replace * with /",
-    "package": "wavical-ipc",
-    "replacement": "/",
-    "span": {
-      "end": {
-        "column": 54,
-        "line": 20
-      },
-      "start": {
-        "column": 53,
-        "line": 20
-      }
-    }
-  },
-  {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace * with +\n@@ -12,17 +12,17 @@\n use std::path::PathBuf;\n use std::sync::RwLock;\n use thiserror::Error;\n \n /// Maximum number of file grants permitted concurrently for a single window.\n pub const MAX_GRANTS_PER_WINDOW: usize = 64;\n \n /// Maximum allowable file size for `fs.readGranted` (10 MB named constant).\n-pub const MAX_READ_GRANTED_BYTES: usize = 10 * 1024 * 1024;\n+pub const MAX_READ_GRANTED_BYTES: usize = 10 + /* ~ changed by cargo-mutants ~ */ 1024 * 1024;\n \n /// Maximum allowable payload size for `fs.writeGranted` (10 MB named constant).\n pub const MAX_WRITE_GRANTED_BYTES: usize = 10 * 1024 * 1024;\n \n /// Generic error message returned when a grant lookup or operation fails.\n pub const GENERIC_GRANT_ERROR: &str = \"Grant operation failed\";\n \n /// Generic error message returned when a filesystem operation fails.\n",
-    "file": "crates/wavical-ipc/src/grants.rs",
-    "function": null,
-    "genre": "BinaryOperator",
-    "name": "crates/wavical-ipc/src/grants.rs:20:46: replace * with +",
-    "package": "wavical-ipc",
-    "replacement": "+",
-    "span": {
-      "end": {
-        "column": 47,
-        "line": 20
-      },
-      "start": {
-        "column": 46,
-        "line": 20
-      }
-    }
-  },
-  {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace * with /\n@@ -12,17 +12,17 @@\n use std::path::PathBuf;\n use std::sync::RwLock;\n use thiserror::Error;\n \n /// Maximum number of file grants permitted concurrently for a single window.\n pub const MAX_GRANTS_PER_WINDOW: usize = 64;\n \n /// Maximum allowable file size for `fs.readGranted` (10 MB named constant).\n-pub const MAX_READ_GRANTED_BYTES: usize = 10 * 1024 * 1024;\n+pub const MAX_READ_GRANTED_BYTES: usize = 10 / /* ~ changed by cargo-mutants ~ */ 1024 * 1024;\n \n /// Maximum allowable payload size for `fs.writeGranted` (10 MB named constant).\n pub const MAX_WRITE_GRANTED_BYTES: usize = 10 * 1024 * 1024;\n \n /// Generic error message returned when a grant lookup or operation fails.\n pub const GENERIC_GRANT_ERROR: &str = \"Grant operation failed\";\n \n /// Generic error message returned when a filesystem operation fails.\n",
-    "file": "crates/wavical-ipc/src/grants.rs",
-    "function": null,
-    "genre": "BinaryOperator",
-    "name": "crates/wavical-ipc/src/grants.rs:20:46: replace * with /",
-    "package": "wavical-ipc",
-    "replacement": "/",
-    "span": {
-      "end": {
-        "column": 47,
-        "line": 20
-      },
-      "start": {
-        "column": 46,
-        "line": 20
-      }
-    }
-  },
-  {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace * with +\n@@ -15,17 +15,17 @@\n \n /// Maximum number of file grants permitted concurrently for a single window.\n pub const MAX_GRANTS_PER_WINDOW: usize = 64;\n \n /// Maximum allowable file size for `fs.readGranted` (10 MB named constant).\n pub const MAX_READ_GRANTED_BYTES: usize = 10 * 1024 * 1024;\n \n /// Maximum allowable payload size for `fs.writeGranted` (10 MB named constant).\n-pub const MAX_WRITE_GRANTED_BYTES: usize = 10 * 1024 * 1024;\n+pub const MAX_WRITE_GRANTED_BYTES: usize = 10 * 1024 + /* ~ changed by cargo-mutants ~ */ 1024;\n \n /// Generic error message returned when a grant lookup or operation fails.\n pub const GENERIC_GRANT_ERROR: &str = \"Grant operation failed\";\n \n /// Generic error message returned when a filesystem operation fails.\n pub const GENERIC_FS_ERROR: &str = \"File operation failed\";\n \n /// Rejection reasons for grant operations.\n",
-    "file": "crates/wavical-ipc/src/grants.rs",
-    "function": null,
-    "genre": "BinaryOperator",
-    "name": "crates/wavical-ipc/src/grants.rs:23:54: replace * with +",
-    "package": "wavical-ipc",
-    "replacement": "+",
-    "span": {
-      "end": {
-        "column": 55,
-        "line": 23
-      },
-      "start": {
-        "column": 54,
-        "line": 23
-      }
-    }
-  },
-  {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace * with /\n@@ -15,17 +15,17 @@\n \n /// Maximum number of file grants permitted concurrently for a single window.\n pub const MAX_GRANTS_PER_WINDOW: usize = 64;\n \n /// Maximum allowable file size for `fs.readGranted` (10 MB named constant).\n pub const MAX_READ_GRANTED_BYTES: usize = 10 * 1024 * 1024;\n \n /// Maximum allowable payload size for `fs.writeGranted` (10 MB named constant).\n-pub const MAX_WRITE_GRANTED_BYTES: usize = 10 * 1024 * 1024;\n+pub const MAX_WRITE_GRANTED_BYTES: usize = 10 * 1024 / /* ~ changed by cargo-mutants ~ */ 1024;\n \n /// Generic error message returned when a grant lookup or operation fails.\n pub const GENERIC_GRANT_ERROR: &str = \"Grant operation failed\";\n \n /// Generic error message returned when a filesystem operation fails.\n pub const GENERIC_FS_ERROR: &str = \"File operation failed\";\n \n /// Rejection reasons for grant operations.\n",
-    "file": "crates/wavical-ipc/src/grants.rs",
-    "function": null,
-    "genre": "BinaryOperator",
-    "name": "crates/wavical-ipc/src/grants.rs:23:54: replace * with /",
-    "package": "wavical-ipc",
-    "replacement": "/",
-    "span": {
-      "end": {
-        "column": 55,
-        "line": 23
-      },
-      "start": {
-        "column": 54,
-        "line": 23
-      }
-    }
-  },
-  {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace * with +\n@@ -15,17 +15,17 @@\n \n /// Maximum number of file grants permitted concurrently for a single window.\n pub const MAX_GRANTS_PER_WINDOW: usize = 64;\n \n /// Maximum allowable file size for `fs.readGranted` (10 MB named constant).\n pub const MAX_READ_GRANTED_BYTES: usize = 10 * 1024 * 1024;\n \n /// Maximum allowable payload size for `fs.writeGranted` (10 MB named constant).\n-pub const MAX_WRITE_GRANTED_BYTES: usize = 10 * 1024 * 1024;\n+pub const MAX_WRITE_GRANTED_BYTES: usize = 10 + /* ~ changed by cargo-mutants ~ */ 1024 * 1024;\n \n /// Generic error message returned when a grant lookup or operation fails.\n pub const GENERIC_GRANT_ERROR: &str = \"Grant operation failed\";\n \n /// Generic error message returned when a filesystem operation fails.\n pub const GENERIC_FS_ERROR: &str = \"File operation failed\";\n \n /// Rejection reasons for grant operations.\n",
-    "file": "crates/wavical-ipc/src/grants.rs",
-    "function": null,
-    "genre": "BinaryOperator",
-    "name": "crates/wavical-ipc/src/grants.rs:23:47: replace * with +",
-    "package": "wavical-ipc",
-    "replacement": "+",
-    "span": {
-      "end": {
-        "column": 48,
-        "line": 23
-      },
-      "start": {
-        "column": 47,
-        "line": 23
-      }
-    }
-  },
-  {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace * with /\n@@ -15,17 +15,17 @@\n \n /// Maximum number of file grants permitted concurrently for a single window.\n pub const MAX_GRANTS_PER_WINDOW: usize = 64;\n \n /// Maximum allowable file size for `fs.readGranted` (10 MB named constant).\n pub const MAX_READ_GRANTED_BYTES: usize = 10 * 1024 * 1024;\n \n /// Maximum allowable payload size for `fs.writeGranted` (10 MB named constant).\n-pub const MAX_WRITE_GRANTED_BYTES: usize = 10 * 1024 * 1024;\n+pub const MAX_WRITE_GRANTED_BYTES: usize = 10 / /* ~ changed by cargo-mutants ~ */ 1024 * 1024;\n \n /// Generic error message returned when a grant lookup or operation fails.\n pub const GENERIC_GRANT_ERROR: &str = \"Grant operation failed\";\n \n /// Generic error message returned when a filesystem operation fails.\n pub const GENERIC_FS_ERROR: &str = \"File operation failed\";\n \n /// Rejection reasons for grant operations.\n",
-    "file": "crates/wavical-ipc/src/grants.rs",
-    "function": null,
-    "genre": "BinaryOperator",
-    "name": "crates/wavical-ipc/src/grants.rs:23:47: replace * with /",
-    "package": "wavical-ipc",
-    "replacement": "/",
-    "span": {
-      "end": {
-        "column": 48,
-        "line": 23
-      },
-      "start": {
-        "column": 47,
-        "line": 23
-      }
-    }
-  },
-  {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace generate_grant_id -> Result<String, GrantError> with Ok(String::new())\n@@ -49,19 +49,17 @@\n     /// The target filesystem path chosen by the user in the native dialog.\n     pub path: PathBuf,\n     /// Canonical path captured at grant time (if target exists).\n     pub canonical_path: Option<PathBuf>,\n }\n \n /// Generate a cryptographically secure 128-bit unguessable grant ID formatted as 32 lowercase hex characters.\n pub fn generate_grant_id() -> Result<String, GrantError> {\n-    let mut bytes = [0u8; 16];\n-    getrandom::fill(&mut bytes).map_err(|e| GrantError::RandomnessError(e.to_string()))?;\n-    Ok(bytes.iter().map(|b| format!(\"{:02x}\", b)).collect())\n+    Ok(String::new()) /* ~ changed by cargo-mutants ~ */\n }\n \n /// Thread-safe in-memory table tracking active scoped file grants per window.\n #[derive(Debug, Default)]\n pub struct GrantTable {\n     grants: RwLock<HashMap<String, GrantEntry>>,\n }\n \n",
-    "file": "crates/wavical-ipc/src/grants.rs",
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ replace validate_updater_layout -> Result<(PathBuf, PathBuf), LauncherError> with Ok((Default::default(), Default::default()))\n@@ -116,49 +116,17 @@\n             \"executable filename must be a single path component\".to_string(),\n         )),\n     }\n }\n \n /// Validate that `install_root/updater` and `install_root/updater/versions` exist and\n /// are contained within `install_root` (no symlink/junction escapes).\n pub fn validate_updater_layout(install_root: &Path) -> Result<(PathBuf, PathBuf), LauncherError> {\n-    if !install_root.is_dir() {\n-        return Err(LauncherError::InvalidLayout(\n-            \"install root directory does not exist\".to_string(),\n-        ));\n-    }\n-    let canon_root = fs::canonicalize(install_root)?;\n-    let updater_dir = install_root.join(\"updater\");\n-    if !updater_dir.is_dir() {\n-        return Err(LauncherError::InvalidLayout(\n-            \"updater directory does not exist\".to_string(),\n-        ));\n-    }\n-    let canon_updater = fs::canonicalize(&updater_dir)?;\n-    if !canon_updater.starts_with(&canon_root) || canon_updater == canon_root {\n-        return Err(LauncherError::InvalidLayout(\n-            \"updater directory escapes install root\".to_string(),\n-        ));\n-    }\n-\n-    let versions_dir = updater_dir.join(\"versions\");\n-    if !versions_dir.is_dir() {\n-        return Err(LauncherError::InvalidLayout(\n-            \"updater/versions directory does not exist\".to_string(),\n-        ));\n-    }\n-    let canon_versions = fs::canonicalize(&versions_dir)?;\n-    if !canon_versions.starts_with(&canon_updater) || canon_versions == canon_updater {\n-        return Err(LauncherError::InvalidLayout(\n-            \"versions directory escapes updater root\".to_string(),\n-        ));\n-    }\n-\n-    Ok((updater_dir, versions_dir))\n+    Ok((Default::default(), Default::default())) /* ~ changed by cargo-mutants ~ */\n }\n \n fn pick_fallback_version(versions_dir: &Path) -> Option<String> {\n     let mut candidates: Vec<String> = fs::read_dir(versions_dir)\n         .ok()?\n         .flatten()\n         .filter(|e| e.path().is_dir())\n         .filter_map(|e| e.file_name().into_string().ok())\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
     "function": {
-      "function_name": "generate_grant_id",
-      "return_type": "-> Result<String, GrantError>",
+      "function_name": "validate_updater_layout",
+      "return_type": "-> Result<(PathBuf, PathBuf), LauncherError>",
       "span": {
         "end": {
           "column": 2,
-          "line": 60
+          "line": 157
         },
         "start": {
           "column": 1,
-          "line": 55
+          "line": 121
         }
       }
     },
     "genre": "FnValue",
-    "name": "crates/wavical-ipc/src/grants.rs:57:5: replace generate_grant_id -> Result<String, GrantError> with Ok(String::new())",
-    "package": "wavical-ipc",
-    "replacement": "Ok(String::new())",
+    "name": "crates/wavical-launcher/src/lib.rs:124:5: replace validate_updater_layout -> Result<(PathBuf, PathBuf), LauncherError> with Ok((Default::default(), Default::default()))",
+    "package": "wavical-launcher",
+    "replacement": "Ok((Default::default(), Default::default()))",
     "span": {
       "end": {
-        "column": 61,
-        "line": 59
+        "column": 36,
+        "line": 156
       },
       "start": {
         "column": 5,
-        "line": 57
+        "line": 124
       }
     }
   },
   {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace generate_grant_id -> Result<String, GrantError> with Ok(\"xyzzy\".into())\n@@ -49,19 +49,17 @@\n     /// The target filesystem path chosen by the user in the native dialog.\n     pub path: PathBuf,\n     /// Canonical path captured at grant time (if target exists).\n     pub canonical_path: Option<PathBuf>,\n }\n \n /// Generate a cryptographically secure 128-bit unguessable grant ID formatted as 32 lowercase hex characters.\n pub fn generate_grant_id() -> Result<String, GrantError> {\n-    let mut bytes = [0u8; 16];\n-    getrandom::fill(&mut bytes).map_err(|e| GrantError::RandomnessError(e.to_string()))?;\n-    Ok(bytes.iter().map(|b| format!(\"{:02x}\", b)).collect())\n+    Ok(\"xyzzy\".into()) /* ~ changed by cargo-mutants ~ */\n }\n \n /// Thread-safe in-memory table tracking active scoped file grants per window.\n #[derive(Debug, Default)]\n pub struct GrantTable {\n     grants: RwLock<HashMap<String, GrantEntry>>,\n }\n \n",
-    "file": "crates/wavical-ipc/src/grants.rs",
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ delete ! in validate_updater_layout\n@@ -116,17 +116,17 @@\n             \"executable filename must be a single path component\".to_string(),\n         )),\n     }\n }\n \n /// Validate that `install_root/updater` and `install_root/updater/versions` exist and\n /// are contained within `install_root` (no symlink/junction escapes).\n pub fn validate_updater_layout(install_root: &Path) -> Result<(PathBuf, PathBuf), LauncherError> {\n-    if !install_root.is_dir() {\n+    if  /* ~ changed by cargo-mutants ~ */install_root.is_dir() {\n         return Err(LauncherError::InvalidLayout(\n             \"install root directory does not exist\".to_string(),\n         ));\n     }\n     let canon_root = fs::canonicalize(install_root)?;\n     let updater_dir = install_root.join(\"updater\");\n     if !updater_dir.is_dir() {\n         return Err(LauncherError::InvalidLayout(\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
     "function": {
-      "function_name": "generate_grant_id",
-      "return_type": "-> Result<String, GrantError>",
+      "function_name": "validate_updater_layout",
+      "return_type": "-> Result<(PathBuf, PathBuf), LauncherError>",
       "span": {
         "end": {
           "column": 2,
-          "line": 60
+          "line": 157
         },
         "start": {
           "column": 1,
-          "line": 55
+          "line": 121
         }
       }
     },
-    "genre": "FnValue",
-    "name": "crates/wavical-ipc/src/grants.rs:57:5: replace generate_grant_id -> Result<String, GrantError> with Ok(\"xyzzy\".into())",
-    "package": "wavical-ipc",
-    "replacement": "Ok(\"xyzzy\".into())",
+    "genre": "UnaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:124:8: delete ! in validate_updater_layout",
+    "package": "wavical-launcher",
+    "replacement": "",
     "span": {
       "end": {
-        "column": 61,
-        "line": 59
-      },
-      "start": {
-        "column": 5,
-        "line": 57
-      }
-    }
-  },
-  {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace GrantTable::insert -> Result<String, GrantError> with Ok(String::new())\n@@ -72,50 +72,17 @@\n             grants: RwLock::new(HashMap::new()),\n         }\n     }\n \n     /// Insert a granted path for a window, returning an opaque 128-bit grant ID.\n     ///\n     /// Returns `Err(GrantError::LimitReached)` if the window already holds 64 grants.\n     pub fn insert(&self, window_id: &str, path: impl Into<PathBuf>) -> Result<String, GrantError> {\n-        let mut table = self.grants.write().unwrap();\n-\n-        // Enforce max 64 grants per window limit\n-        let current_count = table.values().filter(|e| e.window_id == window_id).count();\n-        if current_count >= MAX_GRANTS_PER_WINDOW {\n-            return Err(GrantError::LimitReached);\n-        }\n-\n-        let grant_id = generate_grant_id()?;\n-        let path_buf: PathBuf = path.into();\n-        let canonical_path = if path_buf.exists() {\n-            path_buf.canonicalize().ok()\n-        } else if let Some(parent) = path_buf.parent() {\n-            if let (Ok(canonical_parent), Some(file_name)) =\n-                (parent.canonicalize(), path_buf.file_name())\n-            {\n-                Some(canonical_parent.join(file_name))\n-            } else {\n-                None\n-            }\n-        } else {\n-            None\n-        };\n-\n-        table.insert(\n-            grant_id.clone(),\n-            GrantEntry {\n-                window_id: window_id.to_string(),\n-                path: path_buf,\n-                canonical_path,\n-            },\n-        );\n-\n-        Ok(grant_id)\n+        Ok(String::new()) /* ~ changed by cargo-mutants ~ */\n     }\n \n     /// Look up a grant by ID and window ID.\n     ///\n     /// CRITICAL SECURITY INVARIANT:\n     /// If the grant exists but belongs to a different window, it returns `GrantError::NotFound`\n     /// to prevent cross-window access or existence probing.\n     pub fn get(&self, grant_id: &str, window_id: &str) -> Result<GrantEntry, GrantError> {\n",
-    "file": "crates/wavical-ipc/src/grants.rs",
-    "function": {
-      "function_name": "GrantTable::insert",
-      "return_type": "-> Result<String, GrantError>",
-      "span": {
-        "end": {
-          "column": 6,
-          "line": 114
-        },
-        "start": {
-          "column": 5,
-          "line": 76
-        }
-      }
-    },
-    "genre": "FnValue",
-    "name": "crates/wavical-ipc/src/grants.rs:80:9: replace GrantTable::insert -> Result<String, GrantError> with Ok(String::new())",
-    "package": "wavical-ipc",
-    "replacement": "Ok(String::new())",
-    "span": {
-      "end": {
-        "column": 21,
-        "line": 113
-      },
-      "start": {
         "column": 9,
-        "line": 80
+        "line": 124
+      },
+      "start": {
+        "column": 8,
+        "line": 124
       }
     }
   },
   {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace GrantTable::insert -> Result<String, GrantError> with Ok(\"xyzzy\".into())\n@@ -72,50 +72,17 @@\n             grants: RwLock::new(HashMap::new()),\n         }\n     }\n \n     /// Insert a granted path for a window, returning an opaque 128-bit grant ID.\n     ///\n     /// Returns `Err(GrantError::LimitReached)` if the window already holds 64 grants.\n     pub fn insert(&self, window_id: &str, path: impl Into<PathBuf>) -> Result<String, GrantError> {\n-        let mut table = self.grants.write().unwrap();\n-\n-        // Enforce max 64 grants per window limit\n-        let current_count = table.values().filter(|e| e.window_id == window_id).count();\n-        if current_count >= MAX_GRANTS_PER_WINDOW {\n-            return Err(GrantError::LimitReached);\n-        }\n-\n-        let grant_id = generate_grant_id()?;\n-        let path_buf: PathBuf = path.into();\n-        let canonical_path = if path_buf.exists() {\n-            path_buf.canonicalize().ok()\n-        } else if let Some(parent) = path_buf.parent() {\n-            if let (Ok(canonical_parent), Some(file_name)) =\n-                (parent.canonicalize(), path_buf.file_name())\n-            {\n-                Some(canonical_parent.join(file_name))\n-            } else {\n-                None\n-            }\n-        } else {\n-            None\n-        };\n-\n-        table.insert(\n-            grant_id.clone(),\n-            GrantEntry {\n-                window_id: window_id.to_string(),\n-                path: path_buf,\n-                canonical_path,\n-            },\n-        );\n-\n-        Ok(grant_id)\n+        Ok(\"xyzzy\".into()) /* ~ changed by cargo-mutants ~ */\n     }\n \n     /// Look up a grant by ID and window ID.\n     ///\n     /// CRITICAL SECURITY INVARIANT:\n     /// If the grant exists but belongs to a different window, it returns `GrantError::NotFound`\n     /// to prevent cross-window access or existence probing.\n     pub fn get(&self, grant_id: &str, window_id: &str) -> Result<GrantEntry, GrantError> {\n",
-    "file": "crates/wavical-ipc/src/grants.rs",
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ delete ! in validate_updater_layout\n@@ -123,17 +123,17 @@\n pub fn validate_updater_layout(install_root: &Path) -> Result<(PathBuf, PathBuf), LauncherError> {\n     if !install_root.is_dir() {\n         return Err(LauncherError::InvalidLayout(\n             \"install root directory does not exist\".to_string(),\n         ));\n     }\n     let canon_root = fs::canonicalize(install_root)?;\n     let updater_dir = install_root.join(\"updater\");\n-    if !updater_dir.is_dir() {\n+    if  /* ~ changed by cargo-mutants ~ */updater_dir.is_dir() {\n         return Err(LauncherError::InvalidLayout(\n             \"updater directory does not exist\".to_string(),\n         ));\n     }\n     let canon_updater = fs::canonicalize(&updater_dir)?;\n     if !canon_updater.starts_with(&canon_root) || canon_updater == canon_root {\n         return Err(LauncherError::InvalidLayout(\n             \"updater directory escapes install root\".to_string(),\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
     "function": {
-      "function_name": "GrantTable::insert",
-      "return_type": "-> Result<String, GrantError>",
+      "function_name": "validate_updater_layout",
+      "return_type": "-> Result<(PathBuf, PathBuf), LauncherError>",
       "span": {
         "end": {
-          "column": 6,
-          "line": 114
+          "column": 2,
+          "line": 157
         },
         "start": {
-          "column": 5,
-          "line": 76
+          "column": 1,
+          "line": 121
         }
       }
     },
-    "genre": "FnValue",
-    "name": "crates/wavical-ipc/src/grants.rs:80:9: replace GrantTable::insert -> Result<String, GrantError> with Ok(\"xyzzy\".into())",
-    "package": "wavical-ipc",
-    "replacement": "Ok(\"xyzzy\".into())",
+    "genre": "UnaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:131:8: delete ! in validate_updater_layout",
+    "package": "wavical-launcher",
+    "replacement": "",
     "span": {
       "end": {
-        "column": 21,
-        "line": 113
-      },
-      "start": {
         "column": 9,
-        "line": 80
-      }
-    }
-  },
-  {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace == with != in GrantTable::insert\n@@ -75,17 +75,17 @@\n \n     /// Insert a granted path for a window, returning an opaque 128-bit grant ID.\n     ///\n     /// Returns `Err(GrantError::LimitReached)` if the window already holds 64 grants.\n     pub fn insert(&self, window_id: &str, path: impl Into<PathBuf>) -> Result<String, GrantError> {\n         let mut table = self.grants.write().unwrap();\n \n         // Enforce max 64 grants per window limit\n-        let current_count = table.values().filter(|e| e.window_id == window_id).count();\n+        let current_count = table.values().filter(|e| e.window_id != /* ~ changed by cargo-mutants ~ */ window_id).count();\n         if current_count >= MAX_GRANTS_PER_WINDOW {\n             return Err(GrantError::LimitReached);\n         }\n \n         let grant_id = generate_grant_id()?;\n         let path_buf: PathBuf = path.into();\n         let canonical_path = if path_buf.exists() {\n             path_buf.canonicalize().ok()\n",
-    "file": "crates/wavical-ipc/src/grants.rs",
-    "function": {
-      "function_name": "GrantTable::insert",
-      "return_type": "-> Result<String, GrantError>",
-      "span": {
-        "end": {
-          "column": 6,
-          "line": 114
-        },
-        "start": {
-          "column": 5,
-          "line": 76
-        }
-      }
-    },
-    "genre": "BinaryOperator",
-    "name": "crates/wavical-ipc/src/grants.rs:83:67: replace == with != in GrantTable::insert",
-    "package": "wavical-ipc",
-    "replacement": "!=",
-    "span": {
-      "end": {
-        "column": 69,
-        "line": 83
+        "line": 131
       },
       "start": {
-        "column": 67,
-        "line": 83
-      }
-    }
-  },
-  {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace >= with < in GrantTable::insert\n@@ -76,17 +76,17 @@\n     /// Insert a granted path for a window, returning an opaque 128-bit grant ID.\n     ///\n     /// Returns `Err(GrantError::LimitReached)` if the window already holds 64 grants.\n     pub fn insert(&self, window_id: &str, path: impl Into<PathBuf>) -> Result<String, GrantError> {\n         let mut table = self.grants.write().unwrap();\n \n         // Enforce max 64 grants per window limit\n         let current_count = table.values().filter(|e| e.window_id == window_id).count();\n-        if current_count >= MAX_GRANTS_PER_WINDOW {\n+        if current_count < /* ~ changed by cargo-mutants ~ */ MAX_GRANTS_PER_WINDOW {\n             return Err(GrantError::LimitReached);\n         }\n \n         let grant_id = generate_grant_id()?;\n         let path_buf: PathBuf = path.into();\n         let canonical_path = if path_buf.exists() {\n             path_buf.canonicalize().ok()\n         } else if let Some(parent) = path_buf.parent() {\n",
-    "file": "crates/wavical-ipc/src/grants.rs",
-    "function": {
-      "function_name": "GrantTable::insert",
-      "return_type": "-> Result<String, GrantError>",
-      "span": {
-        "end": {
-          "column": 6,
-          "line": 114
-        },
-        "start": {
-          "column": 5,
-          "line": 76
-        }
-      }
-    },
-    "genre": "BinaryOperator",
-    "name": "crates/wavical-ipc/src/grants.rs:84:26: replace >= with < in GrantTable::insert",
-    "package": "wavical-ipc",
-    "replacement": "<",
-    "span": {
-      "end": {
-        "column": 28,
-        "line": 84
-      },
-      "start": {
-        "column": 26,
-        "line": 84
-      }
-    }
-  },
-  {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace GrantTable::get -> Result<GrantEntry, GrantError> with Ok(Default::default())\n@@ -114,21 +114,17 @@\n     }\n \n     /// Look up a grant by ID and window ID.\n     ///\n     /// CRITICAL SECURITY INVARIANT:\n     /// If the grant exists but belongs to a different window, it returns `GrantError::NotFound`\n     /// to prevent cross-window access or existence probing.\n     pub fn get(&self, grant_id: &str, window_id: &str) -> Result<GrantEntry, GrantError> {\n-        let table = self.grants.read().unwrap();\n-        match table.get(grant_id) {\n-            Some(entry) if entry.window_id == window_id => Ok(entry.clone()),\n-            _ => Err(GrantError::NotFound),\n-        }\n+        Ok(Default::default()) /* ~ changed by cargo-mutants ~ */\n     }\n \n     /// Clear all grants for the given window ID (called when the window closes).\n     pub fn clear_window(&self, window_id: &str) {\n         let mut table = self.grants.write().unwrap();\n         table.retain(|_, entry| entry.window_id != window_id);\n     }\n \n",
-    "file": "crates/wavical-ipc/src/grants.rs",
-    "function": {
-      "function_name": "GrantTable::get",
-      "return_type": "-> Result<GrantEntry, GrantError>",
-      "span": {
-        "end": {
-          "column": 6,
-          "line": 127
-        },
-        "start": {
-          "column": 5,
-          "line": 116
-        }
-      }
-    },
-    "genre": "FnValue",
-    "name": "crates/wavical-ipc/src/grants.rs:122:9: replace GrantTable::get -> Result<GrantEntry, GrantError> with Ok(Default::default())",
-    "package": "wavical-ipc",
-    "replacement": "Ok(Default::default())",
-    "span": {
-      "end": {
-        "column": 10,
-        "line": 126
-      },
-      "start": {
-        "column": 9,
-        "line": 122
-      }
-    }
-  },
-  {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace match guard entry.window_id == window_id with true in GrantTable::get\n@@ -116,17 +116,17 @@\n     /// Look up a grant by ID and window ID.\n     ///\n     /// CRITICAL SECURITY INVARIANT:\n     /// If the grant exists but belongs to a different window, it returns `GrantError::NotFound`\n     /// to prevent cross-window access or existence probing.\n     pub fn get(&self, grant_id: &str, window_id: &str) -> Result<GrantEntry, GrantError> {\n         let table = self.grants.read().unwrap();\n         match table.get(grant_id) {\n-            Some(entry) if entry.window_id == window_id => Ok(entry.clone()),\n+            Some(entry) if true /* ~ changed by cargo-mutants ~ */ => Ok(entry.clone()),\n             _ => Err(GrantError::NotFound),\n         }\n     }\n \n     /// Clear all grants for the given window ID (called when the window closes).\n     pub fn clear_window(&self, window_id: &str) {\n         let mut table = self.grants.write().unwrap();\n         table.retain(|_, entry| entry.window_id != window_id);\n",
-    "file": "crates/wavical-ipc/src/grants.rs",
-    "function": {
-      "function_name": "GrantTable::get",
-      "return_type": "-> Result<GrantEntry, GrantError>",
-      "span": {
-        "end": {
-          "column": 6,
-          "line": 127
-        },
-        "start": {
-          "column": 5,
-          "line": 116
-        }
-      }
-    },
-    "genre": "MatchArmGuard",
-    "name": "crates/wavical-ipc/src/grants.rs:124:28: replace match guard entry.window_id == window_id with true in GrantTable::get",
-    "package": "wavical-ipc",
-    "replacement": "true",
-    "span": {
-      "end": {
-        "column": 56,
-        "line": 124
-      },
-      "start": {
-        "column": 28,
-        "line": 124
-      }
-    }
-  },
-  {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace match guard entry.window_id == window_id with false in GrantTable::get\n@@ -116,17 +116,17 @@\n     /// Look up a grant by ID and window ID.\n     ///\n     /// CRITICAL SECURITY INVARIANT:\n     /// If the grant exists but belongs to a different window, it returns `GrantError::NotFound`\n     /// to prevent cross-window access or existence probing.\n     pub fn get(&self, grant_id: &str, window_id: &str) -> Result<GrantEntry, GrantError> {\n         let table = self.grants.read().unwrap();\n         match table.get(grant_id) {\n-            Some(entry) if entry.window_id == window_id => Ok(entry.clone()),\n+            Some(entry) if false /* ~ changed by cargo-mutants ~ */ => Ok(entry.clone()),\n             _ => Err(GrantError::NotFound),\n         }\n     }\n \n     /// Clear all grants for the given window ID (called when the window closes).\n     pub fn clear_window(&self, window_id: &str) {\n         let mut table = self.grants.write().unwrap();\n         table.retain(|_, entry| entry.window_id != window_id);\n",
-    "file": "crates/wavical-ipc/src/grants.rs",
-    "function": {
-      "function_name": "GrantTable::get",
-      "return_type": "-> Result<GrantEntry, GrantError>",
-      "span": {
-        "end": {
-          "column": 6,
-          "line": 127
-        },
-        "start": {
-          "column": 5,
-          "line": 116
-        }
-      }
-    },
-    "genre": "MatchArmGuard",
-    "name": "crates/wavical-ipc/src/grants.rs:124:28: replace match guard entry.window_id == window_id with false in GrantTable::get",
-    "package": "wavical-ipc",
-    "replacement": "false",
-    "span": {
-      "end": {
-        "column": 56,
-        "line": 124
-      },
-      "start": {
-        "column": 28,
-        "line": 124
-      }
-    }
-  },
-  {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace == with != in GrantTable::get\n@@ -116,17 +116,17 @@\n     /// Look up a grant by ID and window ID.\n     ///\n     /// CRITICAL SECURITY INVARIANT:\n     /// If the grant exists but belongs to a different window, it returns `GrantError::NotFound`\n     /// to prevent cross-window access or existence probing.\n     pub fn get(&self, grant_id: &str, window_id: &str) -> Result<GrantEntry, GrantError> {\n         let table = self.grants.read().unwrap();\n         match table.get(grant_id) {\n-            Some(entry) if entry.window_id == window_id => Ok(entry.clone()),\n+            Some(entry) if entry.window_id != /* ~ changed by cargo-mutants ~ */ window_id => Ok(entry.clone()),\n             _ => Err(GrantError::NotFound),\n         }\n     }\n \n     /// Clear all grants for the given window ID (called when the window closes).\n     pub fn clear_window(&self, window_id: &str) {\n         let mut table = self.grants.write().unwrap();\n         table.retain(|_, entry| entry.window_id != window_id);\n",
-    "file": "crates/wavical-ipc/src/grants.rs",
-    "function": {
-      "function_name": "GrantTable::get",
-      "return_type": "-> Result<GrantEntry, GrantError>",
-      "span": {
-        "end": {
-          "column": 6,
-          "line": 127
-        },
-        "start": {
-          "column": 5,
-          "line": 116
-        }
-      }
-    },
-    "genre": "BinaryOperator",
-    "name": "crates/wavical-ipc/src/grants.rs:124:44: replace == with != in GrantTable::get",
-    "package": "wavical-ipc",
-    "replacement": "!=",
-    "span": {
-      "end": {
-        "column": 46,
-        "line": 124
-      },
-      "start": {
-        "column": 44,
-        "line": 124
-      }
-    }
-  },
-  {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace GrantTable::clear_window with ()\n@@ -123,18 +123,17 @@\n         match table.get(grant_id) {\n             Some(entry) if entry.window_id == window_id => Ok(entry.clone()),\n             _ => Err(GrantError::NotFound),\n         }\n     }\n \n     /// Clear all grants for the given window ID (called when the window closes).\n     pub fn clear_window(&self, window_id: &str) {\n-        let mut table = self.grants.write().unwrap();\n-        table.retain(|_, entry| entry.window_id != window_id);\n+        () /* ~ changed by cargo-mutants ~ */\n     }\n \n     /// Return the number of active grants for a window.\n     pub fn count_for_window(&self, window_id: &str) -> usize {\n         let table = self.grants.read().unwrap();\n         table.values().filter(|e| e.window_id == window_id).count()\n     }\n \n",
-    "file": "crates/wavical-ipc/src/grants.rs",
-    "function": {
-      "function_name": "GrantTable::clear_window",
-      "return_type": "",
-      "span": {
-        "end": {
-          "column": 6,
-          "line": 133
-        },
-        "start": {
-          "column": 5,
-          "line": 129
-        }
-      }
-    },
-    "genre": "FnValue",
-    "name": "crates/wavical-ipc/src/grants.rs:131:9: replace GrantTable::clear_window with ()",
-    "package": "wavical-ipc",
-    "replacement": "()",
-    "span": {
-      "end": {
-        "column": 63,
-        "line": 132
-      },
-      "start": {
-        "column": 9,
+        "column": 8,
         "line": 131
       }
     }
   },
   {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace != with == in GrantTable::clear_window\n@@ -124,17 +124,17 @@\n             Some(entry) if entry.window_id == window_id => Ok(entry.clone()),\n             _ => Err(GrantError::NotFound),\n         }\n     }\n \n     /// Clear all grants for the given window ID (called when the window closes).\n     pub fn clear_window(&self, window_id: &str) {\n         let mut table = self.grants.write().unwrap();\n-        table.retain(|_, entry| entry.window_id != window_id);\n+        table.retain(|_, entry| entry.window_id == /* ~ changed by cargo-mutants ~ */ window_id);\n     }\n \n     /// Return the number of active grants for a window.\n     pub fn count_for_window(&self, window_id: &str) -> usize {\n         let table = self.grants.read().unwrap();\n         table.values().filter(|e| e.window_id == window_id).count()\n     }\n \n",
-    "file": "crates/wavical-ipc/src/grants.rs",
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ replace || with && in validate_updater_layout\n@@ -129,17 +129,17 @@\n     let canon_root = fs::canonicalize(install_root)?;\n     let updater_dir = install_root.join(\"updater\");\n     if !updater_dir.is_dir() {\n         return Err(LauncherError::InvalidLayout(\n             \"updater directory does not exist\".to_string(),\n         ));\n     }\n     let canon_updater = fs::canonicalize(&updater_dir)?;\n-    if !canon_updater.starts_with(&canon_root) || canon_updater == canon_root {\n+    if !canon_updater.starts_with(&canon_root) && /* ~ changed by cargo-mutants ~ */ canon_updater == canon_root {\n         return Err(LauncherError::InvalidLayout(\n             \"updater directory escapes install root\".to_string(),\n         ));\n     }\n \n     let versions_dir = updater_dir.join(\"versions\");\n     if !versions_dir.is_dir() {\n         return Err(LauncherError::InvalidLayout(\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
     "function": {
-      "function_name": "GrantTable::clear_window",
-      "return_type": "",
+      "function_name": "validate_updater_layout",
+      "return_type": "-> Result<(PathBuf, PathBuf), LauncherError>",
       "span": {
         "end": {
-          "column": 6,
-          "line": 133
+          "column": 2,
+          "line": 157
         },
         "start": {
-          "column": 5,
-          "line": 129
+          "column": 1,
+          "line": 121
         }
       }
     },
     "genre": "BinaryOperator",
-    "name": "crates/wavical-ipc/src/grants.rs:132:49: replace != with == in GrantTable::clear_window",
-    "package": "wavical-ipc",
+    "name": "crates/wavical-launcher/src/lib.rs:137:48: replace || with && in validate_updater_layout",
+    "package": "wavical-launcher",
+    "replacement": "&&",
+    "span": {
+      "end": {
+        "column": 50,
+        "line": 137
+      },
+      "start": {
+        "column": 48,
+        "line": 137
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ delete ! in validate_updater_layout\n@@ -129,17 +129,17 @@\n     let canon_root = fs::canonicalize(install_root)?;\n     let updater_dir = install_root.join(\"updater\");\n     if !updater_dir.is_dir() {\n         return Err(LauncherError::InvalidLayout(\n             \"updater directory does not exist\".to_string(),\n         ));\n     }\n     let canon_updater = fs::canonicalize(&updater_dir)?;\n-    if !canon_updater.starts_with(&canon_root) || canon_updater == canon_root {\n+    if  /* ~ changed by cargo-mutants ~ */canon_updater.starts_with(&canon_root) || canon_updater == canon_root {\n         return Err(LauncherError::InvalidLayout(\n             \"updater directory escapes install root\".to_string(),\n         ));\n     }\n \n     let versions_dir = updater_dir.join(\"versions\");\n     if !versions_dir.is_dir() {\n         return Err(LauncherError::InvalidLayout(\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "validate_updater_layout",
+      "return_type": "-> Result<(PathBuf, PathBuf), LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 157
+        },
+        "start": {
+          "column": 1,
+          "line": 121
+        }
+      }
+    },
+    "genre": "UnaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:137:8: delete ! in validate_updater_layout",
+    "package": "wavical-launcher",
+    "replacement": "",
+    "span": {
+      "end": {
+        "column": 9,
+        "line": 137
+      },
+      "start": {
+        "column": 8,
+        "line": 137
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ replace == with != in validate_updater_layout\n@@ -129,17 +129,17 @@\n     let canon_root = fs::canonicalize(install_root)?;\n     let updater_dir = install_root.join(\"updater\");\n     if !updater_dir.is_dir() {\n         return Err(LauncherError::InvalidLayout(\n             \"updater directory does not exist\".to_string(),\n         ));\n     }\n     let canon_updater = fs::canonicalize(&updater_dir)?;\n-    if !canon_updater.starts_with(&canon_root) || canon_updater == canon_root {\n+    if !canon_updater.starts_with(&canon_root) || canon_updater != /* ~ changed by cargo-mutants ~ */ canon_root {\n         return Err(LauncherError::InvalidLayout(\n             \"updater directory escapes install root\".to_string(),\n         ));\n     }\n \n     let versions_dir = updater_dir.join(\"versions\");\n     if !versions_dir.is_dir() {\n         return Err(LauncherError::InvalidLayout(\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "validate_updater_layout",
+      "return_type": "-> Result<(PathBuf, PathBuf), LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 157
+        },
+        "start": {
+          "column": 1,
+          "line": 121
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:137:65: replace == with != in validate_updater_layout",
+    "package": "wavical-launcher",
+    "replacement": "!=",
+    "span": {
+      "end": {
+        "column": 67,
+        "line": 137
+      },
+      "start": {
+        "column": 65,
+        "line": 137
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ delete ! in validate_updater_layout\n@@ -136,17 +136,17 @@\n     let canon_updater = fs::canonicalize(&updater_dir)?;\n     if !canon_updater.starts_with(&canon_root) || canon_updater == canon_root {\n         return Err(LauncherError::InvalidLayout(\n             \"updater directory escapes install root\".to_string(),\n         ));\n     }\n \n     let versions_dir = updater_dir.join(\"versions\");\n-    if !versions_dir.is_dir() {\n+    if  /* ~ changed by cargo-mutants ~ */versions_dir.is_dir() {\n         return Err(LauncherError::InvalidLayout(\n             \"updater/versions directory does not exist\".to_string(),\n         ));\n     }\n     let canon_versions = fs::canonicalize(&versions_dir)?;\n     if !canon_versions.starts_with(&canon_updater) || canon_versions == canon_updater {\n         return Err(LauncherError::InvalidLayout(\n             \"versions directory escapes updater root\".to_string(),\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "validate_updater_layout",
+      "return_type": "-> Result<(PathBuf, PathBuf), LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 157
+        },
+        "start": {
+          "column": 1,
+          "line": 121
+        }
+      }
+    },
+    "genre": "UnaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:144:8: delete ! in validate_updater_layout",
+    "package": "wavical-launcher",
+    "replacement": "",
+    "span": {
+      "end": {
+        "column": 9,
+        "line": 144
+      },
+      "start": {
+        "column": 8,
+        "line": 144
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ replace || with && in validate_updater_layout\n@@ -142,17 +142,17 @@\n \n     let versions_dir = updater_dir.join(\"versions\");\n     if !versions_dir.is_dir() {\n         return Err(LauncherError::InvalidLayout(\n             \"updater/versions directory does not exist\".to_string(),\n         ));\n     }\n     let canon_versions = fs::canonicalize(&versions_dir)?;\n-    if !canon_versions.starts_with(&canon_updater) || canon_versions == canon_updater {\n+    if !canon_versions.starts_with(&canon_updater) && /* ~ changed by cargo-mutants ~ */ canon_versions == canon_updater {\n         return Err(LauncherError::InvalidLayout(\n             \"versions directory escapes updater root\".to_string(),\n         ));\n     }\n \n     Ok((updater_dir, versions_dir))\n }\n \n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "validate_updater_layout",
+      "return_type": "-> Result<(PathBuf, PathBuf), LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 157
+        },
+        "start": {
+          "column": 1,
+          "line": 121
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:150:52: replace || with && in validate_updater_layout",
+    "package": "wavical-launcher",
+    "replacement": "&&",
+    "span": {
+      "end": {
+        "column": 54,
+        "line": 150
+      },
+      "start": {
+        "column": 52,
+        "line": 150
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ delete ! in validate_updater_layout\n@@ -142,17 +142,17 @@\n \n     let versions_dir = updater_dir.join(\"versions\");\n     if !versions_dir.is_dir() {\n         return Err(LauncherError::InvalidLayout(\n             \"updater/versions directory does not exist\".to_string(),\n         ));\n     }\n     let canon_versions = fs::canonicalize(&versions_dir)?;\n-    if !canon_versions.starts_with(&canon_updater) || canon_versions == canon_updater {\n+    if  /* ~ changed by cargo-mutants ~ */canon_versions.starts_with(&canon_updater) || canon_versions == canon_updater {\n         return Err(LauncherError::InvalidLayout(\n             \"versions directory escapes updater root\".to_string(),\n         ));\n     }\n \n     Ok((updater_dir, versions_dir))\n }\n \n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "validate_updater_layout",
+      "return_type": "-> Result<(PathBuf, PathBuf), LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 157
+        },
+        "start": {
+          "column": 1,
+          "line": 121
+        }
+      }
+    },
+    "genre": "UnaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:150:8: delete ! in validate_updater_layout",
+    "package": "wavical-launcher",
+    "replacement": "",
+    "span": {
+      "end": {
+        "column": 9,
+        "line": 150
+      },
+      "start": {
+        "column": 8,
+        "line": 150
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ replace == with != in validate_updater_layout\n@@ -142,17 +142,17 @@\n \n     let versions_dir = updater_dir.join(\"versions\");\n     if !versions_dir.is_dir() {\n         return Err(LauncherError::InvalidLayout(\n             \"updater/versions directory does not exist\".to_string(),\n         ));\n     }\n     let canon_versions = fs::canonicalize(&versions_dir)?;\n-    if !canon_versions.starts_with(&canon_updater) || canon_versions == canon_updater {\n+    if !canon_versions.starts_with(&canon_updater) || canon_versions != /* ~ changed by cargo-mutants ~ */ canon_updater {\n         return Err(LauncherError::InvalidLayout(\n             \"versions directory escapes updater root\".to_string(),\n         ));\n     }\n \n     Ok((updater_dir, versions_dir))\n }\n \n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "validate_updater_layout",
+      "return_type": "-> Result<(PathBuf, PathBuf), LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 157
+        },
+        "start": {
+          "column": 1,
+          "line": 121
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:150:70: replace == with != in validate_updater_layout",
+    "package": "wavical-launcher",
+    "replacement": "!=",
+    "span": {
+      "end": {
+        "column": 72,
+        "line": 150
+      },
+      "start": {
+        "column": 70,
+        "line": 150
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ replace verify_version_dir -> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError> with Ok((Default::default(), Default::default(), Default::default(), Default::default()))\n@@ -169,164 +169,17 @@\n }\n \n /// Verify a specific version directory (`versions/<version>`) against `package.json`,\n /// `<appId>-shell.exe` SHA-256, and every asset in `app/wavical-manifest.json`.\n pub fn verify_version_dir(\n     updater_dir: &Path,\n     version: &str,\n ) -> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError> {\n-    let version_dir = resolve_contained_version_dir(updater_dir, version)?;\n-    if !version_dir.is_dir() {\n-        return Err(LauncherError::IntegrityFailed(format!(\n-            \"version directory '{version}' does not exist\"\n-        )));\n-    }\n-    let canon_ver = fs::canonicalize(&version_dir)?;\n-\n-    let pkg_path = version_dir.join(\"package.json\");\n-    if !pkg_path.is_file() {\n-        return Err(LauncherError::IntegrityFailed(format!(\n-            \"package.json missing for version '{version}'\"\n-        )));\n-    }\n-    let canon_pkg = fs::canonicalize(&pkg_path)?;\n-    if !canon_pkg.starts_with(&canon_ver) {\n-        return Err(LauncherError::IntegrityFailed(\n-            \"package.json escapes version directory\".to_string(),\n-        ));\n-    }\n-    let pkg_raw = fs::read(&pkg_path)?;\n-    let pkg: VersionPackageRecord = serde_json::from_slice(&pkg_raw).map_err(|e| {\n-        LauncherError::IntegrityFailed(format!(\"invalid package.json for '{version}': {e}\"))\n-    })?;\n-\n-    if !is_safe_app_id_for_path(&pkg.app_id) {\n-        return Err(LauncherError::IntegrityFailed(\n-            \"invalid appId in package.json\".to_string(),\n-        ));\n-    }\n-    if pkg.version != version {\n-        return Err(LauncherError::IntegrityFailed(format!(\n-            \"package.json version '{}' does not match folder '{version}'\",\n-            pkg.version\n-        )));\n-    }\n-\n-    validate_single_safe_filename(&pkg.shell_exe)?;\n-    let shell_path = version_dir.join(&pkg.shell_exe);\n-    if !shell_path.is_file() {\n-        return Err(LauncherError::IntegrityFailed(format!(\n-            \"shell binary missing for version '{version}'\"\n-        )));\n-    }\n-    let canon_shell = fs::canonicalize(&shell_path)?;\n-    if !canon_shell.starts_with(&canon_ver) {\n-        return Err(LauncherError::IntegrityFailed(\n-            \"shell binary escapes version directory\".to_string(),\n-        ));\n-    }\n-    let actual_shell_hash = sha256_file_hex(&canon_shell)?;\n-    if !actual_shell_hash.eq_ignore_ascii_case(pkg.shell_sha256.trim()) {\n-        return Err(LauncherError::IntegrityFailed(format!(\n-            \"shell SHA-256 mismatch for version '{version}'\"\n-        )));\n-    }\n-\n-    let app_dir = version_dir.join(\"app\");\n-    if !app_dir.is_dir() {\n-        return Err(LauncherError::IntegrityFailed(format!(\n-            \"app directory missing for version '{version}'\"\n-        )));\n-    }\n-    let canon_app = fs::canonicalize(&app_dir)?;\n-    if !canon_app.starts_with(&canon_ver) {\n-        return Err(LauncherError::IntegrityFailed(\n-            \"app directory escapes version directory\".to_string(),\n-        ));\n-    }\n-\n-    let manifest_path = app_dir.join(\"wavical-manifest.json\");\n-    if !manifest_path.is_file() {\n-        return Err(LauncherError::IntegrityFailed(format!(\n-            \"wavical-manifest.json missing for version '{version}'\"\n-        )));\n-    }\n-    let canon_manifest = fs::canonicalize(&manifest_path)?;\n-    if !canon_manifest.starts_with(&canon_app) {\n-        return Err(LauncherError::IntegrityFailed(\n-            \"wavical-manifest.json escapes app directory\".to_string(),\n-        ));\n-    }\n-    let manifest_raw = fs::read(&manifest_path)?;\n-    let manifest: AppManifestSubset = serde_json::from_slice(&manifest_raw).map_err(|e| {\n-        LauncherError::IntegrityFailed(format!(\"invalid wavical-manifest.json: {e}\"))\n-    })?;\n-\n-    if manifest.app_id != pkg.app_id {\n-        return Err(LauncherError::IntegrityFailed(\n-            \"wavical-manifest.json appId does not match package.json\".to_string(),\n-        ));\n-    }\n-    if manifest.mode != pkg.mode {\n-        return Err(LauncherError::IntegrityFailed(\n-            \"wavical-manifest.json mode does not match package.json\".to_string(),\n-        ));\n-    }\n-\n-    if manifest.mode == \"safe\"\n-        && let Some(ref expected_allowlist_sha) = manifest.allowlist_sha256\n-    {\n-        let allowlist_path = app_dir.join(\"wavical.allowlist.json\");\n-        if !allowlist_path.is_file() {\n-            return Err(LauncherError::IntegrityFailed(\n-                \"wavical.allowlist.json missing in safe mode\".to_string(),\n-            ));\n-        }\n-        let canon_allowlist = fs::canonicalize(&allowlist_path)?;\n-        if !canon_allowlist.starts_with(&canon_app) {\n-            return Err(LauncherError::IntegrityFailed(\n-                \"wavical.allowlist.json escapes app directory\".to_string(),\n-            ));\n-        }\n-        let actual_allowlist = sha256_file_hex(&canon_allowlist)?;\n-        if !actual_allowlist.eq_ignore_ascii_case(expected_allowlist_sha.trim()) {\n-            return Err(LauncherError::IntegrityFailed(\n-                \"wavical.allowlist.json SHA-256 mismatch\".to_string(),\n-            ));\n-        }\n-    }\n-\n-    let mut seen_assets = HashSet::new();\n-    for (rel_path, expected_sha) in &manifest.assets {\n-        let safe_rel = validate_archive_entry_path(rel_path, false, false, &mut seen_assets)\n-            .map_err(|e| {\n-                LauncherError::IntegrityFailed(format!(\"unsafe asset path '{rel_path}': {e}\"))\n-            })?;\n-        let asset_path = app_dir.join(safe_rel);\n-        if !asset_path.is_file() {\n-            return Err(LauncherError::IntegrityFailed(format!(\n-                \"missing asset '{rel_path}' in version '{version}'\"\n-            )));\n-        }\n-        let canon_asset = fs::canonicalize(&asset_path)?;\n-        if !canon_asset.starts_with(&canon_app) {\n-            return Err(LauncherError::IntegrityFailed(format!(\n-                \"asset '{rel_path}' escapes app directory\"\n-            )));\n-        }\n-        let actual_sha = sha256_file_hex(&canon_asset)?;\n-        if !actual_sha.eq_ignore_ascii_case(expected_sha.trim()) {\n-            return Err(LauncherError::IntegrityFailed(format!(\n-                \"asset SHA-256 mismatch for '{rel_path}' in version '{version}'\"\n-            )));\n-        }\n-    }\n-\n-    Ok((version_dir, app_dir, canon_shell, pkg))\n+    Ok((Default::default(), Default::default(), Default::default(), Default::default())) /* ~ changed by cargo-mutants ~ */\n }\n \n fn read_valid_previous_version(updater_dir: &Path) -> Option<String> {\n     let raw = fs::read_to_string(updater_dir.join(\"previous\")).ok()?;\n     let trimmed = raw.trim().to_string();\n     if trimmed.is_empty() {\n         return None;\n     }\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "verify_version_dir",
+      "return_type": "-> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 325
+        },
+        "start": {
+          "column": 1,
+          "line": 171
+        }
+      }
+    },
+    "genre": "FnValue",
+    "name": "crates/wavical-launcher/src/lib.rs:177:5: replace verify_version_dir -> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError> with Ok((Default::default(), Default::default(), Default::default(), Default::default()))",
+    "package": "wavical-launcher",
+    "replacement": "Ok((Default::default(), Default::default(), Default::default(), Default::default()))",
+    "span": {
+      "end": {
+        "column": 49,
+        "line": 324
+      },
+      "start": {
+        "column": 5,
+        "line": 177
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ delete ! in verify_version_dir\n@@ -170,17 +170,17 @@\n \n /// Verify a specific version directory (`versions/<version>`) against `package.json`,\n /// `<appId>-shell.exe` SHA-256, and every asset in `app/wavical-manifest.json`.\n pub fn verify_version_dir(\n     updater_dir: &Path,\n     version: &str,\n ) -> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError> {\n     let version_dir = resolve_contained_version_dir(updater_dir, version)?;\n-    if !version_dir.is_dir() {\n+    if  /* ~ changed by cargo-mutants ~ */version_dir.is_dir() {\n         return Err(LauncherError::IntegrityFailed(format!(\n             \"version directory '{version}' does not exist\"\n         )));\n     }\n     let canon_ver = fs::canonicalize(&version_dir)?;\n \n     let pkg_path = version_dir.join(\"package.json\");\n     if !pkg_path.is_file() {\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "verify_version_dir",
+      "return_type": "-> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 325
+        },
+        "start": {
+          "column": 1,
+          "line": 171
+        }
+      }
+    },
+    "genre": "UnaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:178:8: delete ! in verify_version_dir",
+    "package": "wavical-launcher",
+    "replacement": "",
+    "span": {
+      "end": {
+        "column": 9,
+        "line": 178
+      },
+      "start": {
+        "column": 8,
+        "line": 178
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ delete ! in verify_version_dir\n@@ -178,17 +178,17 @@\n     if !version_dir.is_dir() {\n         return Err(LauncherError::IntegrityFailed(format!(\n             \"version directory '{version}' does not exist\"\n         )));\n     }\n     let canon_ver = fs::canonicalize(&version_dir)?;\n \n     let pkg_path = version_dir.join(\"package.json\");\n-    if !pkg_path.is_file() {\n+    if  /* ~ changed by cargo-mutants ~ */pkg_path.is_file() {\n         return Err(LauncherError::IntegrityFailed(format!(\n             \"package.json missing for version '{version}'\"\n         )));\n     }\n     let canon_pkg = fs::canonicalize(&pkg_path)?;\n     if !canon_pkg.starts_with(&canon_ver) {\n         return Err(LauncherError::IntegrityFailed(\n             \"package.json escapes version directory\".to_string(),\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "verify_version_dir",
+      "return_type": "-> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 325
+        },
+        "start": {
+          "column": 1,
+          "line": 171
+        }
+      }
+    },
+    "genre": "UnaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:186:8: delete ! in verify_version_dir",
+    "package": "wavical-launcher",
+    "replacement": "",
+    "span": {
+      "end": {
+        "column": 9,
+        "line": 186
+      },
+      "start": {
+        "column": 8,
+        "line": 186
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ delete ! in verify_version_dir\n@@ -184,17 +184,17 @@\n \n     let pkg_path = version_dir.join(\"package.json\");\n     if !pkg_path.is_file() {\n         return Err(LauncherError::IntegrityFailed(format!(\n             \"package.json missing for version '{version}'\"\n         )));\n     }\n     let canon_pkg = fs::canonicalize(&pkg_path)?;\n-    if !canon_pkg.starts_with(&canon_ver) {\n+    if  /* ~ changed by cargo-mutants ~ */canon_pkg.starts_with(&canon_ver) {\n         return Err(LauncherError::IntegrityFailed(\n             \"package.json escapes version directory\".to_string(),\n         ));\n     }\n     let pkg_raw = fs::read(&pkg_path)?;\n     let pkg: VersionPackageRecord = serde_json::from_slice(&pkg_raw).map_err(|e| {\n         LauncherError::IntegrityFailed(format!(\"invalid package.json for '{version}': {e}\"))\n     })?;\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "verify_version_dir",
+      "return_type": "-> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 325
+        },
+        "start": {
+          "column": 1,
+          "line": 171
+        }
+      }
+    },
+    "genre": "UnaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:192:8: delete ! in verify_version_dir",
+    "package": "wavical-launcher",
+    "replacement": "",
+    "span": {
+      "end": {
+        "column": 9,
+        "line": 192
+      },
+      "start": {
+        "column": 8,
+        "line": 192
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ delete ! in verify_version_dir\n@@ -194,17 +194,17 @@\n             \"package.json escapes version directory\".to_string(),\n         ));\n     }\n     let pkg_raw = fs::read(&pkg_path)?;\n     let pkg: VersionPackageRecord = serde_json::from_slice(&pkg_raw).map_err(|e| {\n         LauncherError::IntegrityFailed(format!(\"invalid package.json for '{version}': {e}\"))\n     })?;\n \n-    if !is_safe_app_id_for_path(&pkg.app_id) {\n+    if  /* ~ changed by cargo-mutants ~ */is_safe_app_id_for_path(&pkg.app_id) {\n         return Err(LauncherError::IntegrityFailed(\n             \"invalid appId in package.json\".to_string(),\n         ));\n     }\n     if pkg.version != version {\n         return Err(LauncherError::IntegrityFailed(format!(\n             \"package.json version '{}' does not match folder '{version}'\",\n             pkg.version\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "verify_version_dir",
+      "return_type": "-> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 325
+        },
+        "start": {
+          "column": 1,
+          "line": 171
+        }
+      }
+    },
+    "genre": "UnaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:202:8: delete ! in verify_version_dir",
+    "package": "wavical-launcher",
+    "replacement": "",
+    "span": {
+      "end": {
+        "column": 9,
+        "line": 202
+      },
+      "start": {
+        "column": 8,
+        "line": 202
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ replace != with == in verify_version_dir\n@@ -199,17 +199,17 @@\n         LauncherError::IntegrityFailed(format!(\"invalid package.json for '{version}': {e}\"))\n     })?;\n \n     if !is_safe_app_id_for_path(&pkg.app_id) {\n         return Err(LauncherError::IntegrityFailed(\n             \"invalid appId in package.json\".to_string(),\n         ));\n     }\n-    if pkg.version != version {\n+    if pkg.version == /* ~ changed by cargo-mutants ~ */ version {\n         return Err(LauncherError::IntegrityFailed(format!(\n             \"package.json version '{}' does not match folder '{version}'\",\n             pkg.version\n         )));\n     }\n \n     validate_single_safe_filename(&pkg.shell_exe)?;\n     let shell_path = version_dir.join(&pkg.shell_exe);\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "verify_version_dir",
+      "return_type": "-> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 325
+        },
+        "start": {
+          "column": 1,
+          "line": 171
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:207:20: replace != with == in verify_version_dir",
+    "package": "wavical-launcher",
     "replacement": "==",
     "span": {
       "end": {
-        "column": 51,
-        "line": 132
+        "column": 22,
+        "line": 207
       },
       "start": {
-        "column": 49,
-        "line": 132
+        "column": 20,
+        "line": 207
       }
     }
   },
   {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace GrantTable::count_for_window -> usize with 0\n@@ -129,18 +129,17 @@\n     /// Clear all grants for the given window ID (called when the window closes).\n     pub fn clear_window(&self, window_id: &str) {\n         let mut table = self.grants.write().unwrap();\n         table.retain(|_, entry| entry.window_id != window_id);\n     }\n \n     /// Return the number of active grants for a window.\n     pub fn count_for_window(&self, window_id: &str) -> usize {\n-        let table = self.grants.read().unwrap();\n-        table.values().filter(|e| e.window_id == window_id).count()\n+        0 /* ~ changed by cargo-mutants ~ */\n     }\n \n     /// Return total grants currently stored across all windows.\n     pub fn total_count(&self) -> usize {\n         let table = self.grants.read().unwrap();\n         table.len()\n     }\n \n",
-    "file": "crates/wavical-ipc/src/grants.rs",
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ delete ! in verify_version_dir\n@@ -208,17 +208,17 @@\n         return Err(LauncherError::IntegrityFailed(format!(\n             \"package.json version '{}' does not match folder '{version}'\",\n             pkg.version\n         )));\n     }\n \n     validate_single_safe_filename(&pkg.shell_exe)?;\n     let shell_path = version_dir.join(&pkg.shell_exe);\n-    if !shell_path.is_file() {\n+    if  /* ~ changed by cargo-mutants ~ */shell_path.is_file() {\n         return Err(LauncherError::IntegrityFailed(format!(\n             \"shell binary missing for version '{version}'\"\n         )));\n     }\n     let canon_shell = fs::canonicalize(&shell_path)?;\n     if !canon_shell.starts_with(&canon_ver) {\n         return Err(LauncherError::IntegrityFailed(\n             \"shell binary escapes version directory\".to_string(),\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
     "function": {
-      "function_name": "GrantTable::count_for_window",
-      "return_type": "-> usize",
+      "function_name": "verify_version_dir",
+      "return_type": "-> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError>",
       "span": {
         "end": {
-          "column": 6,
-          "line": 139
+          "column": 2,
+          "line": 325
         },
         "start": {
-          "column": 5,
-          "line": 135
+          "column": 1,
+          "line": 171
         }
       }
     },
-    "genre": "FnValue",
-    "name": "crates/wavical-ipc/src/grants.rs:137:9: replace GrantTable::count_for_window -> usize with 0",
-    "package": "wavical-ipc",
-    "replacement": "0",
+    "genre": "UnaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:216:8: delete ! in verify_version_dir",
+    "package": "wavical-launcher",
+    "replacement": "",
     "span": {
       "end": {
-        "column": 68,
-        "line": 138
+        "column": 9,
+        "line": 216
       },
       "start": {
-        "column": 9,
-        "line": 137
+        "column": 8,
+        "line": 216
       }
     }
   },
   {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace GrantTable::count_for_window -> usize with 1\n@@ -129,18 +129,17 @@\n     /// Clear all grants for the given window ID (called when the window closes).\n     pub fn clear_window(&self, window_id: &str) {\n         let mut table = self.grants.write().unwrap();\n         table.retain(|_, entry| entry.window_id != window_id);\n     }\n \n     /// Return the number of active grants for a window.\n     pub fn count_for_window(&self, window_id: &str) -> usize {\n-        let table = self.grants.read().unwrap();\n-        table.values().filter(|e| e.window_id == window_id).count()\n+        1 /* ~ changed by cargo-mutants ~ */\n     }\n \n     /// Return total grants currently stored across all windows.\n     pub fn total_count(&self) -> usize {\n         let table = self.grants.read().unwrap();\n         table.len()\n     }\n \n",
-    "file": "crates/wavical-ipc/src/grants.rs",
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ delete ! in verify_version_dir\n@@ -214,17 +214,17 @@\n     validate_single_safe_filename(&pkg.shell_exe)?;\n     let shell_path = version_dir.join(&pkg.shell_exe);\n     if !shell_path.is_file() {\n         return Err(LauncherError::IntegrityFailed(format!(\n             \"shell binary missing for version '{version}'\"\n         )));\n     }\n     let canon_shell = fs::canonicalize(&shell_path)?;\n-    if !canon_shell.starts_with(&canon_ver) {\n+    if  /* ~ changed by cargo-mutants ~ */canon_shell.starts_with(&canon_ver) {\n         return Err(LauncherError::IntegrityFailed(\n             \"shell binary escapes version directory\".to_string(),\n         ));\n     }\n     let actual_shell_hash = sha256_file_hex(&canon_shell)?;\n     if !actual_shell_hash.eq_ignore_ascii_case(pkg.shell_sha256.trim()) {\n         return Err(LauncherError::IntegrityFailed(format!(\n             \"shell SHA-256 mismatch for version '{version}'\"\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
     "function": {
-      "function_name": "GrantTable::count_for_window",
-      "return_type": "-> usize",
+      "function_name": "verify_version_dir",
+      "return_type": "-> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError>",
       "span": {
         "end": {
-          "column": 6,
-          "line": 139
+          "column": 2,
+          "line": 325
         },
         "start": {
-          "column": 5,
-          "line": 135
+          "column": 1,
+          "line": 171
         }
       }
     },
-    "genre": "FnValue",
-    "name": "crates/wavical-ipc/src/grants.rs:137:9: replace GrantTable::count_for_window -> usize with 1",
-    "package": "wavical-ipc",
-    "replacement": "1",
+    "genre": "UnaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:222:8: delete ! in verify_version_dir",
+    "package": "wavical-launcher",
+    "replacement": "",
     "span": {
       "end": {
-        "column": 68,
-        "line": 138
+        "column": 9,
+        "line": 222
       },
       "start": {
-        "column": 9,
-        "line": 137
+        "column": 8,
+        "line": 222
       }
     }
   },
   {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace == with != in GrantTable::count_for_window\n@@ -130,17 +130,17 @@\n     pub fn clear_window(&self, window_id: &str) {\n         let mut table = self.grants.write().unwrap();\n         table.retain(|_, entry| entry.window_id != window_id);\n     }\n \n     /// Return the number of active grants for a window.\n     pub fn count_for_window(&self, window_id: &str) -> usize {\n         let table = self.grants.read().unwrap();\n-        table.values().filter(|e| e.window_id == window_id).count()\n+        table.values().filter(|e| e.window_id != /* ~ changed by cargo-mutants ~ */ window_id).count()\n     }\n \n     /// Return total grants currently stored across all windows.\n     pub fn total_count(&self) -> usize {\n         let table = self.grants.read().unwrap();\n         table.len()\n     }\n \n",
-    "file": "crates/wavical-ipc/src/grants.rs",
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ delete ! in verify_version_dir\n@@ -220,17 +220,17 @@\n     }\n     let canon_shell = fs::canonicalize(&shell_path)?;\n     if !canon_shell.starts_with(&canon_ver) {\n         return Err(LauncherError::IntegrityFailed(\n             \"shell binary escapes version directory\".to_string(),\n         ));\n     }\n     let actual_shell_hash = sha256_file_hex(&canon_shell)?;\n-    if !actual_shell_hash.eq_ignore_ascii_case(pkg.shell_sha256.trim()) {\n+    if  /* ~ changed by cargo-mutants ~ */actual_shell_hash.eq_ignore_ascii_case(pkg.shell_sha256.trim()) {\n         return Err(LauncherError::IntegrityFailed(format!(\n             \"shell SHA-256 mismatch for version '{version}'\"\n         )));\n     }\n \n     let app_dir = version_dir.join(\"app\");\n     if !app_dir.is_dir() {\n         return Err(LauncherError::IntegrityFailed(format!(\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
     "function": {
-      "function_name": "GrantTable::count_for_window",
-      "return_type": "-> usize",
+      "function_name": "verify_version_dir",
+      "return_type": "-> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError>",
       "span": {
         "end": {
-          "column": 6,
-          "line": 139
+          "column": 2,
+          "line": 325
         },
         "start": {
-          "column": 5,
-          "line": 135
+          "column": 1,
+          "line": 171
+        }
+      }
+    },
+    "genre": "UnaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:228:8: delete ! in verify_version_dir",
+    "package": "wavical-launcher",
+    "replacement": "",
+    "span": {
+      "end": {
+        "column": 9,
+        "line": 228
+      },
+      "start": {
+        "column": 8,
+        "line": 228
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ delete ! in verify_version_dir\n@@ -227,17 +227,17 @@\n     let actual_shell_hash = sha256_file_hex(&canon_shell)?;\n     if !actual_shell_hash.eq_ignore_ascii_case(pkg.shell_sha256.trim()) {\n         return Err(LauncherError::IntegrityFailed(format!(\n             \"shell SHA-256 mismatch for version '{version}'\"\n         )));\n     }\n \n     let app_dir = version_dir.join(\"app\");\n-    if !app_dir.is_dir() {\n+    if  /* ~ changed by cargo-mutants ~ */app_dir.is_dir() {\n         return Err(LauncherError::IntegrityFailed(format!(\n             \"app directory missing for version '{version}'\"\n         )));\n     }\n     let canon_app = fs::canonicalize(&app_dir)?;\n     if !canon_app.starts_with(&canon_ver) {\n         return Err(LauncherError::IntegrityFailed(\n             \"app directory escapes version directory\".to_string(),\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "verify_version_dir",
+      "return_type": "-> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 325
+        },
+        "start": {
+          "column": 1,
+          "line": 171
+        }
+      }
+    },
+    "genre": "UnaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:235:8: delete ! in verify_version_dir",
+    "package": "wavical-launcher",
+    "replacement": "",
+    "span": {
+      "end": {
+        "column": 9,
+        "line": 235
+      },
+      "start": {
+        "column": 8,
+        "line": 235
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ delete ! in verify_version_dir\n@@ -233,17 +233,17 @@\n \n     let app_dir = version_dir.join(\"app\");\n     if !app_dir.is_dir() {\n         return Err(LauncherError::IntegrityFailed(format!(\n             \"app directory missing for version '{version}'\"\n         )));\n     }\n     let canon_app = fs::canonicalize(&app_dir)?;\n-    if !canon_app.starts_with(&canon_ver) {\n+    if  /* ~ changed by cargo-mutants ~ */canon_app.starts_with(&canon_ver) {\n         return Err(LauncherError::IntegrityFailed(\n             \"app directory escapes version directory\".to_string(),\n         ));\n     }\n \n     let manifest_path = app_dir.join(\"wavical-manifest.json\");\n     if !manifest_path.is_file() {\n         return Err(LauncherError::IntegrityFailed(format!(\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "verify_version_dir",
+      "return_type": "-> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 325
+        },
+        "start": {
+          "column": 1,
+          "line": 171
+        }
+      }
+    },
+    "genre": "UnaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:241:8: delete ! in verify_version_dir",
+    "package": "wavical-launcher",
+    "replacement": "",
+    "span": {
+      "end": {
+        "column": 9,
+        "line": 241
+      },
+      "start": {
+        "column": 8,
+        "line": 241
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ delete ! in verify_version_dir\n@@ -240,17 +240,17 @@\n     let canon_app = fs::canonicalize(&app_dir)?;\n     if !canon_app.starts_with(&canon_ver) {\n         return Err(LauncherError::IntegrityFailed(\n             \"app directory escapes version directory\".to_string(),\n         ));\n     }\n \n     let manifest_path = app_dir.join(\"wavical-manifest.json\");\n-    if !manifest_path.is_file() {\n+    if  /* ~ changed by cargo-mutants ~ */manifest_path.is_file() {\n         return Err(LauncherError::IntegrityFailed(format!(\n             \"wavical-manifest.json missing for version '{version}'\"\n         )));\n     }\n     let canon_manifest = fs::canonicalize(&manifest_path)?;\n     if !canon_manifest.starts_with(&canon_app) {\n         return Err(LauncherError::IntegrityFailed(\n             \"wavical-manifest.json escapes app directory\".to_string(),\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "verify_version_dir",
+      "return_type": "-> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 325
+        },
+        "start": {
+          "column": 1,
+          "line": 171
+        }
+      }
+    },
+    "genre": "UnaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:248:8: delete ! in verify_version_dir",
+    "package": "wavical-launcher",
+    "replacement": "",
+    "span": {
+      "end": {
+        "column": 9,
+        "line": 248
+      },
+      "start": {
+        "column": 8,
+        "line": 248
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ delete ! in verify_version_dir\n@@ -246,17 +246,17 @@\n \n     let manifest_path = app_dir.join(\"wavical-manifest.json\");\n     if !manifest_path.is_file() {\n         return Err(LauncherError::IntegrityFailed(format!(\n             \"wavical-manifest.json missing for version '{version}'\"\n         )));\n     }\n     let canon_manifest = fs::canonicalize(&manifest_path)?;\n-    if !canon_manifest.starts_with(&canon_app) {\n+    if  /* ~ changed by cargo-mutants ~ */canon_manifest.starts_with(&canon_app) {\n         return Err(LauncherError::IntegrityFailed(\n             \"wavical-manifest.json escapes app directory\".to_string(),\n         ));\n     }\n     let manifest_raw = fs::read(&manifest_path)?;\n     let manifest: AppManifestSubset = serde_json::from_slice(&manifest_raw).map_err(|e| {\n         LauncherError::IntegrityFailed(format!(\"invalid wavical-manifest.json: {e}\"))\n     })?;\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "verify_version_dir",
+      "return_type": "-> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 325
+        },
+        "start": {
+          "column": 1,
+          "line": 171
+        }
+      }
+    },
+    "genre": "UnaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:254:8: delete ! in verify_version_dir",
+    "package": "wavical-launcher",
+    "replacement": "",
+    "span": {
+      "end": {
+        "column": 9,
+        "line": 254
+      },
+      "start": {
+        "column": 8,
+        "line": 254
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ replace != with == in verify_version_dir\n@@ -256,17 +256,17 @@\n             \"wavical-manifest.json escapes app directory\".to_string(),\n         ));\n     }\n     let manifest_raw = fs::read(&manifest_path)?;\n     let manifest: AppManifestSubset = serde_json::from_slice(&manifest_raw).map_err(|e| {\n         LauncherError::IntegrityFailed(format!(\"invalid wavical-manifest.json: {e}\"))\n     })?;\n \n-    if manifest.app_id != pkg.app_id {\n+    if manifest.app_id == /* ~ changed by cargo-mutants ~ */ pkg.app_id {\n         return Err(LauncherError::IntegrityFailed(\n             \"wavical-manifest.json appId does not match package.json\".to_string(),\n         ));\n     }\n     if manifest.mode != pkg.mode {\n         return Err(LauncherError::IntegrityFailed(\n             \"wavical-manifest.json mode does not match package.json\".to_string(),\n         ));\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "verify_version_dir",
+      "return_type": "-> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 325
+        },
+        "start": {
+          "column": 1,
+          "line": 171
         }
       }
     },
     "genre": "BinaryOperator",
-    "name": "crates/wavical-ipc/src/grants.rs:138:47: replace == with != in GrantTable::count_for_window",
-    "package": "wavical-ipc",
-    "replacement": "!=",
+    "name": "crates/wavical-launcher/src/lib.rs:264:24: replace != with == in verify_version_dir",
+    "package": "wavical-launcher",
+    "replacement": "==",
     "span": {
       "end": {
-        "column": 49,
-        "line": 138
+        "column": 26,
+        "line": 264
       },
       "start": {
-        "column": 47,
-        "line": 138
+        "column": 24,
+        "line": 264
       }
     }
   },
   {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace GrantTable::total_count -> usize with 0\n@@ -135,18 +135,17 @@\n     /// Return the number of active grants for a window.\n     pub fn count_for_window(&self, window_id: &str) -> usize {\n         let table = self.grants.read().unwrap();\n         table.values().filter(|e| e.window_id == window_id).count()\n     }\n \n     /// Return total grants currently stored across all windows.\n     pub fn total_count(&self) -> usize {\n-        let table = self.grants.read().unwrap();\n-        table.len()\n+        0 /* ~ changed by cargo-mutants ~ */\n     }\n \n     /// Remove a specific grant ID if owned by `window_id`.\n     pub fn remove_grant(&self, grant_id: &str, window_id: &str) -> bool {\n         let mut table = self.grants.write().unwrap();\n         if table.get(grant_id).map(|e| e.window_id.as_str()) == Some(window_id) {\n             table.remove(grant_id);\n             return true;\n",
-    "file": "crates/wavical-ipc/src/grants.rs",
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ replace != with == in verify_version_dir\n@@ -261,17 +261,17 @@\n         LauncherError::IntegrityFailed(format!(\"invalid wavical-manifest.json: {e}\"))\n     })?;\n \n     if manifest.app_id != pkg.app_id {\n         return Err(LauncherError::IntegrityFailed(\n             \"wavical-manifest.json appId does not match package.json\".to_string(),\n         ));\n     }\n-    if manifest.mode != pkg.mode {\n+    if manifest.mode == /* ~ changed by cargo-mutants ~ */ pkg.mode {\n         return Err(LauncherError::IntegrityFailed(\n             \"wavical-manifest.json mode does not match package.json\".to_string(),\n         ));\n     }\n \n     if manifest.mode == \"safe\"\n         && let Some(ref expected_allowlist_sha) = manifest.allowlist_sha256\n     {\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
     "function": {
-      "function_name": "GrantTable::total_count",
-      "return_type": "-> usize",
+      "function_name": "verify_version_dir",
+      "return_type": "-> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError>",
       "span": {
         "end": {
-          "column": 6,
-          "line": 145
+          "column": 2,
+          "line": 325
         },
         "start": {
-          "column": 5,
-          "line": 141
-        }
-      }
-    },
-    "genre": "FnValue",
-    "name": "crates/wavical-ipc/src/grants.rs:143:9: replace GrantTable::total_count -> usize with 0",
-    "package": "wavical-ipc",
-    "replacement": "0",
-    "span": {
-      "end": {
-        "column": 20,
-        "line": 144
-      },
-      "start": {
-        "column": 9,
-        "line": 143
-      }
-    }
-  },
-  {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace GrantTable::total_count -> usize with 1\n@@ -135,18 +135,17 @@\n     /// Return the number of active grants for a window.\n     pub fn count_for_window(&self, window_id: &str) -> usize {\n         let table = self.grants.read().unwrap();\n         table.values().filter(|e| e.window_id == window_id).count()\n     }\n \n     /// Return total grants currently stored across all windows.\n     pub fn total_count(&self) -> usize {\n-        let table = self.grants.read().unwrap();\n-        table.len()\n+        1 /* ~ changed by cargo-mutants ~ */\n     }\n \n     /// Remove a specific grant ID if owned by `window_id`.\n     pub fn remove_grant(&self, grant_id: &str, window_id: &str) -> bool {\n         let mut table = self.grants.write().unwrap();\n         if table.get(grant_id).map(|e| e.window_id.as_str()) == Some(window_id) {\n             table.remove(grant_id);\n             return true;\n",
-    "file": "crates/wavical-ipc/src/grants.rs",
-    "function": {
-      "function_name": "GrantTable::total_count",
-      "return_type": "-> usize",
-      "span": {
-        "end": {
-          "column": 6,
-          "line": 145
-        },
-        "start": {
-          "column": 5,
-          "line": 141
-        }
-      }
-    },
-    "genre": "FnValue",
-    "name": "crates/wavical-ipc/src/grants.rs:143:9: replace GrantTable::total_count -> usize with 1",
-    "package": "wavical-ipc",
-    "replacement": "1",
-    "span": {
-      "end": {
-        "column": 20,
-        "line": 144
-      },
-      "start": {
-        "column": 9,
-        "line": 143
-      }
-    }
-  },
-  {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace GrantTable::remove_grant -> bool with true\n@@ -141,22 +141,17 @@\n     /// Return total grants currently stored across all windows.\n     pub fn total_count(&self) -> usize {\n         let table = self.grants.read().unwrap();\n         table.len()\n     }\n \n     /// Remove a specific grant ID if owned by `window_id`.\n     pub fn remove_grant(&self, grant_id: &str, window_id: &str) -> bool {\n-        let mut table = self.grants.write().unwrap();\n-        if table.get(grant_id).map(|e| e.window_id.as_str()) == Some(window_id) {\n-            table.remove(grant_id);\n-            return true;\n-        }\n-        false\n+        true /* ~ changed by cargo-mutants ~ */\n     }\n }\n \n /// Parameters for `dialog.openFile`.\n /// Strictly rejects page-supplied file paths and arbitrary filter strings.\n #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]\n #[serde(deny_unknown_fields)]\n pub struct OpenFileDialogParams {\n",
-    "file": "crates/wavical-ipc/src/grants.rs",
-    "function": {
-      "function_name": "GrantTable::remove_grant",
-      "return_type": "-> bool",
-      "span": {
-        "end": {
-          "column": 6,
-          "line": 155
-        },
-        "start": {
-          "column": 5,
-          "line": 147
-        }
-      }
-    },
-    "genre": "FnValue",
-    "name": "crates/wavical-ipc/src/grants.rs:149:9: replace GrantTable::remove_grant -> bool with true",
-    "package": "wavical-ipc",
-    "replacement": "true",
-    "span": {
-      "end": {
-        "column": 14,
-        "line": 154
-      },
-      "start": {
-        "column": 9,
-        "line": 149
-      }
-    }
-  },
-  {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace GrantTable::remove_grant -> bool with false\n@@ -141,22 +141,17 @@\n     /// Return total grants currently stored across all windows.\n     pub fn total_count(&self) -> usize {\n         let table = self.grants.read().unwrap();\n         table.len()\n     }\n \n     /// Remove a specific grant ID if owned by `window_id`.\n     pub fn remove_grant(&self, grant_id: &str, window_id: &str) -> bool {\n-        let mut table = self.grants.write().unwrap();\n-        if table.get(grant_id).map(|e| e.window_id.as_str()) == Some(window_id) {\n-            table.remove(grant_id);\n-            return true;\n-        }\n-        false\n+        false /* ~ changed by cargo-mutants ~ */\n     }\n }\n \n /// Parameters for `dialog.openFile`.\n /// Strictly rejects page-supplied file paths and arbitrary filter strings.\n #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]\n #[serde(deny_unknown_fields)]\n pub struct OpenFileDialogParams {\n",
-    "file": "crates/wavical-ipc/src/grants.rs",
-    "function": {
-      "function_name": "GrantTable::remove_grant",
-      "return_type": "-> bool",
-      "span": {
-        "end": {
-          "column": 6,
-          "line": 155
-        },
-        "start": {
-          "column": 5,
-          "line": 147
-        }
-      }
-    },
-    "genre": "FnValue",
-    "name": "crates/wavical-ipc/src/grants.rs:149:9: replace GrantTable::remove_grant -> bool with false",
-    "package": "wavical-ipc",
-    "replacement": "false",
-    "span": {
-      "end": {
-        "column": 14,
-        "line": 154
-      },
-      "start": {
-        "column": 9,
-        "line": 149
-      }
-    }
-  },
-  {
-    "diff": "--- crates/wavical-ipc/src/grants.rs\n+++ replace == with != in GrantTable::remove_grant\n@@ -142,17 +142,17 @@\n     pub fn total_count(&self) -> usize {\n         let table = self.grants.read().unwrap();\n         table.len()\n     }\n \n     /// Remove a specific grant ID if owned by `window_id`.\n     pub fn remove_grant(&self, grant_id: &str, window_id: &str) -> bool {\n         let mut table = self.grants.write().unwrap();\n-        if table.get(grant_id).map(|e| e.window_id.as_str()) == Some(window_id) {\n+        if table.get(grant_id).map(|e| e.window_id.as_str()) != /* ~ changed by cargo-mutants ~ */ Some(window_id) {\n             table.remove(grant_id);\n             return true;\n         }\n         false\n     }\n }\n \n /// Parameters for `dialog.openFile`.\n",
-    "file": "crates/wavical-ipc/src/grants.rs",
-    "function": {
-      "function_name": "GrantTable::remove_grant",
-      "return_type": "-> bool",
-      "span": {
-        "end": {
-          "column": 6,
-          "line": 155
-        },
-        "start": {
-          "column": 5,
-          "line": 147
+          "column": 1,
+          "line": 171
         }
       }
     },
     "genre": "BinaryOperator",
-    "name": "crates/wavical-ipc/src/grants.rs:150:62: replace == with != in GrantTable::remove_grant",
-    "package": "wavical-ipc",
+    "name": "crates/wavical-launcher/src/lib.rs:269:22: replace != with == in verify_version_dir",
+    "package": "wavical-launcher",
+    "replacement": "==",
+    "span": {
+      "end": {
+        "column": 24,
+        "line": 269
+      },
+      "start": {
+        "column": 22,
+        "line": 269
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ replace && with || in verify_version_dir\n@@ -268,17 +268,17 @@\n     }\n     if manifest.mode != pkg.mode {\n         return Err(LauncherError::IntegrityFailed(\n             \"wavical-manifest.json mode does not match package.json\".to_string(),\n         ));\n     }\n \n     if manifest.mode == \"safe\"\n-        && let Some(ref expected_allowlist_sha) = manifest.allowlist_sha256\n+        || /* ~ changed by cargo-mutants ~ */ let Some(ref expected_allowlist_sha) = manifest.allowlist_sha256\n     {\n         let allowlist_path = app_dir.join(\"wavical.allowlist.json\");\n         if !allowlist_path.is_file() {\n             return Err(LauncherError::IntegrityFailed(\n                 \"wavical.allowlist.json missing in safe mode\".to_string(),\n             ));\n         }\n         let canon_allowlist = fs::canonicalize(&allowlist_path)?;\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "verify_version_dir",
+      "return_type": "-> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 325
+        },
+        "start": {
+          "column": 1,
+          "line": 171
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:276:9: replace && with || in verify_version_dir",
+    "package": "wavical-launcher",
+    "replacement": "||",
+    "span": {
+      "end": {
+        "column": 11,
+        "line": 276
+      },
+      "start": {
+        "column": 9,
+        "line": 276
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ replace == with != in verify_version_dir\n@@ -267,17 +267,17 @@\n         ));\n     }\n     if manifest.mode != pkg.mode {\n         return Err(LauncherError::IntegrityFailed(\n             \"wavical-manifest.json mode does not match package.json\".to_string(),\n         ));\n     }\n \n-    if manifest.mode == \"safe\"\n+    if manifest.mode != /* ~ changed by cargo-mutants ~ */ \"safe\"\n         && let Some(ref expected_allowlist_sha) = manifest.allowlist_sha256\n     {\n         let allowlist_path = app_dir.join(\"wavical.allowlist.json\");\n         if !allowlist_path.is_file() {\n             return Err(LauncherError::IntegrityFailed(\n                 \"wavical.allowlist.json missing in safe mode\".to_string(),\n             ));\n         }\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "verify_version_dir",
+      "return_type": "-> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 325
+        },
+        "start": {
+          "column": 1,
+          "line": 171
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:275:22: replace == with != in verify_version_dir",
+    "package": "wavical-launcher",
     "replacement": "!=",
     "span": {
       "end": {
-        "column": 64,
-        "line": 150
+        "column": 24,
+        "line": 275
       },
       "start": {
-        "column": 62,
-        "line": 150
+        "column": 22,
+        "line": 275
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ delete ! in verify_version_dir\n@@ -271,17 +271,17 @@\n             \"wavical-manifest.json mode does not match package.json\".to_string(),\n         ));\n     }\n \n     if manifest.mode == \"safe\"\n         && let Some(ref expected_allowlist_sha) = manifest.allowlist_sha256\n     {\n         let allowlist_path = app_dir.join(\"wavical.allowlist.json\");\n-        if !allowlist_path.is_file() {\n+        if  /* ~ changed by cargo-mutants ~ */allowlist_path.is_file() {\n             return Err(LauncherError::IntegrityFailed(\n                 \"wavical.allowlist.json missing in safe mode\".to_string(),\n             ));\n         }\n         let canon_allowlist = fs::canonicalize(&allowlist_path)?;\n         if !canon_allowlist.starts_with(&canon_app) {\n             return Err(LauncherError::IntegrityFailed(\n                 \"wavical.allowlist.json escapes app directory\".to_string(),\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "verify_version_dir",
+      "return_type": "-> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 325
+        },
+        "start": {
+          "column": 1,
+          "line": 171
+        }
+      }
+    },
+    "genre": "UnaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:279:12: delete ! in verify_version_dir",
+    "package": "wavical-launcher",
+    "replacement": "",
+    "span": {
+      "end": {
+        "column": 13,
+        "line": 279
+      },
+      "start": {
+        "column": 12,
+        "line": 279
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ delete ! in verify_version_dir\n@@ -277,17 +277,17 @@\n     {\n         let allowlist_path = app_dir.join(\"wavical.allowlist.json\");\n         if !allowlist_path.is_file() {\n             return Err(LauncherError::IntegrityFailed(\n                 \"wavical.allowlist.json missing in safe mode\".to_string(),\n             ));\n         }\n         let canon_allowlist = fs::canonicalize(&allowlist_path)?;\n-        if !canon_allowlist.starts_with(&canon_app) {\n+        if  /* ~ changed by cargo-mutants ~ */canon_allowlist.starts_with(&canon_app) {\n             return Err(LauncherError::IntegrityFailed(\n                 \"wavical.allowlist.json escapes app directory\".to_string(),\n             ));\n         }\n         let actual_allowlist = sha256_file_hex(&canon_allowlist)?;\n         if !actual_allowlist.eq_ignore_ascii_case(expected_allowlist_sha.trim()) {\n             return Err(LauncherError::IntegrityFailed(\n                 \"wavical.allowlist.json SHA-256 mismatch\".to_string(),\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "verify_version_dir",
+      "return_type": "-> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 325
+        },
+        "start": {
+          "column": 1,
+          "line": 171
+        }
+      }
+    },
+    "genre": "UnaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:285:12: delete ! in verify_version_dir",
+    "package": "wavical-launcher",
+    "replacement": "",
+    "span": {
+      "end": {
+        "column": 13,
+        "line": 285
+      },
+      "start": {
+        "column": 12,
+        "line": 285
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ delete ! in verify_version_dir\n@@ -283,17 +283,17 @@\n         }\n         let canon_allowlist = fs::canonicalize(&allowlist_path)?;\n         if !canon_allowlist.starts_with(&canon_app) {\n             return Err(LauncherError::IntegrityFailed(\n                 \"wavical.allowlist.json escapes app directory\".to_string(),\n             ));\n         }\n         let actual_allowlist = sha256_file_hex(&canon_allowlist)?;\n-        if !actual_allowlist.eq_ignore_ascii_case(expected_allowlist_sha.trim()) {\n+        if  /* ~ changed by cargo-mutants ~ */actual_allowlist.eq_ignore_ascii_case(expected_allowlist_sha.trim()) {\n             return Err(LauncherError::IntegrityFailed(\n                 \"wavical.allowlist.json SHA-256 mismatch\".to_string(),\n             ));\n         }\n     }\n \n     let mut seen_assets = HashSet::new();\n     for (rel_path, expected_sha) in &manifest.assets {\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "verify_version_dir",
+      "return_type": "-> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 325
+        },
+        "start": {
+          "column": 1,
+          "line": 171
+        }
+      }
+    },
+    "genre": "UnaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:291:12: delete ! in verify_version_dir",
+    "package": "wavical-launcher",
+    "replacement": "",
+    "span": {
+      "end": {
+        "column": 13,
+        "line": 291
+      },
+      "start": {
+        "column": 12,
+        "line": 291
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ delete ! in verify_version_dir\n@@ -297,17 +297,17 @@\n \n     let mut seen_assets = HashSet::new();\n     for (rel_path, expected_sha) in &manifest.assets {\n         let safe_rel = validate_archive_entry_path(rel_path, false, false, &mut seen_assets)\n             .map_err(|e| {\n                 LauncherError::IntegrityFailed(format!(\"unsafe asset path '{rel_path}': {e}\"))\n             })?;\n         let asset_path = app_dir.join(safe_rel);\n-        if !asset_path.is_file() {\n+        if  /* ~ changed by cargo-mutants ~ */asset_path.is_file() {\n             return Err(LauncherError::IntegrityFailed(format!(\n                 \"missing asset '{rel_path}' in version '{version}'\"\n             )));\n         }\n         let canon_asset = fs::canonicalize(&asset_path)?;\n         if !canon_asset.starts_with(&canon_app) {\n             return Err(LauncherError::IntegrityFailed(format!(\n                 \"asset '{rel_path}' escapes app directory\"\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "verify_version_dir",
+      "return_type": "-> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 325
+        },
+        "start": {
+          "column": 1,
+          "line": 171
+        }
+      }
+    },
+    "genre": "UnaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:305:12: delete ! in verify_version_dir",
+    "package": "wavical-launcher",
+    "replacement": "",
+    "span": {
+      "end": {
+        "column": 13,
+        "line": 305
+      },
+      "start": {
+        "column": 12,
+        "line": 305
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ delete ! in verify_version_dir\n@@ -303,17 +303,17 @@\n             })?;\n         let asset_path = app_dir.join(safe_rel);\n         if !asset_path.is_file() {\n             return Err(LauncherError::IntegrityFailed(format!(\n                 \"missing asset '{rel_path}' in version '{version}'\"\n             )));\n         }\n         let canon_asset = fs::canonicalize(&asset_path)?;\n-        if !canon_asset.starts_with(&canon_app) {\n+        if  /* ~ changed by cargo-mutants ~ */canon_asset.starts_with(&canon_app) {\n             return Err(LauncherError::IntegrityFailed(format!(\n                 \"asset '{rel_path}' escapes app directory\"\n             )));\n         }\n         let actual_sha = sha256_file_hex(&canon_asset)?;\n         if !actual_sha.eq_ignore_ascii_case(expected_sha.trim()) {\n             return Err(LauncherError::IntegrityFailed(format!(\n                 \"asset SHA-256 mismatch for '{rel_path}' in version '{version}'\"\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "verify_version_dir",
+      "return_type": "-> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 325
+        },
+        "start": {
+          "column": 1,
+          "line": 171
+        }
+      }
+    },
+    "genre": "UnaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:311:12: delete ! in verify_version_dir",
+    "package": "wavical-launcher",
+    "replacement": "",
+    "span": {
+      "end": {
+        "column": 13,
+        "line": 311
+      },
+      "start": {
+        "column": 12,
+        "line": 311
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ delete ! in verify_version_dir\n@@ -309,17 +309,17 @@\n         }\n         let canon_asset = fs::canonicalize(&asset_path)?;\n         if !canon_asset.starts_with(&canon_app) {\n             return Err(LauncherError::IntegrityFailed(format!(\n                 \"asset '{rel_path}' escapes app directory\"\n             )));\n         }\n         let actual_sha = sha256_file_hex(&canon_asset)?;\n-        if !actual_sha.eq_ignore_ascii_case(expected_sha.trim()) {\n+        if  /* ~ changed by cargo-mutants ~ */actual_sha.eq_ignore_ascii_case(expected_sha.trim()) {\n             return Err(LauncherError::IntegrityFailed(format!(\n                 \"asset SHA-256 mismatch for '{rel_path}' in version '{version}'\"\n             )));\n         }\n     }\n \n     Ok((version_dir, app_dir, canon_shell, pkg))\n }\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "verify_version_dir",
+      "return_type": "-> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 325
+        },
+        "start": {
+          "column": 1,
+          "line": 171
+        }
+      }
+    },
+    "genre": "UnaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:317:12: delete ! in verify_version_dir",
+    "package": "wavical-launcher",
+    "replacement": "",
+    "span": {
+      "end": {
+        "column": 13,
+        "line": 317
+      },
+      "start": {
+        "column": 12,
+        "line": 317
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ replace resolve_and_verify_launch -> Result<VerifiedLaunch, LauncherError> with Ok(Default::default())\n@@ -332,65 +332,17 @@\n     }\n     validate_safe_version_dir_name(&trimmed).ok()?;\n     Some(trimmed)\n }\n \n /// Validate layout, run `prepare_launch`, verify shell & assets, and fall back to `previous`\n /// if the active version fails integrity checks.\n pub fn resolve_and_verify_launch(install_root: &Path) -> Result<VerifiedLaunch, LauncherError> {\n-    let (updater_dir, versions_dir) = validate_updater_layout(install_root)?;\n-\n-    let current_file = updater_dir.join(\"current\");\n-    if current_file.is_file()\n-        && let Ok(raw) = fs::read_to_string(&current_file)\n-    {\n-        let trimmed = raw.trim();\n-        if !trimmed.is_empty() {\n-            resolve_contained_version_dir(&updater_dir, trimmed)?;\n-        }\n-    }\n-\n-    let fallback = pick_fallback_version(&versions_dir).ok_or_else(|| {\n-        LauncherError::InvalidLayout(\"no valid version directories under updater/versions\".into())\n-    })?;\n-\n-    let target: LaunchTarget = prepare_launch_state(&updater_dir, &fallback)?;\n-    let previous_version = read_valid_previous_version(&updater_dir);\n-\n-    match verify_version_dir(&updater_dir, &target.version) {\n-        Ok((version_dir, app_dir, shell_path, package)) => Ok(VerifiedLaunch {\n-            version: target.version,\n-            version_dir,\n-            app_dir,\n-            shell_path,\n-            package,\n-            rolled_back_from: target.rolled_back_from,\n-            previous_version,\n-        }),\n-        Err(primary_err) => {\n-            if let Some(ref prev) = previous_version\n-                && prev != &target.version\n-                && let Ok((version_dir, app_dir, shell_path, package)) =\n-                    verify_version_dir(&updater_dir, prev)\n-            {\n-                atomic_write_bytes(&updater_dir.join(\"current\"), format!(\"{prev}\\n\").as_bytes())?;\n-                return Ok(VerifiedLaunch {\n-                    version: prev.clone(),\n-                    version_dir,\n-                    app_dir,\n-                    shell_path,\n-                    package,\n-                    rolled_back_from: Some(target.version),\n-                    previous_version: None,\n-                });\n-            }\n-            Err(primary_err)\n-        }\n-    }\n+    Ok(Default::default()) /* ~ changed by cargo-mutants ~ */\n }\n \n /// Validate CLI file-association arguments passed to the launcher (Phase 2 rules).\n /// Rejects empty strings, NUL/control characters, and flag-like leading `-` arguments.\n pub fn sanitize_file_association_args(raw_args: &[String]) -> Result<Vec<String>, LauncherError> {\n     let mut out = Vec::with_capacity(raw_args.len());\n     for arg in raw_args {\n         if arg.is_empty() || arg.len() > 32_768 {\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "resolve_and_verify_launch",
+      "return_type": "-> Result<VerifiedLaunch, LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 389
+        },
+        "start": {
+          "column": 1,
+          "line": 337
+        }
+      }
+    },
+    "genre": "FnValue",
+    "name": "crates/wavical-launcher/src/lib.rs:340:5: replace resolve_and_verify_launch -> Result<VerifiedLaunch, LauncherError> with Ok(Default::default())",
+    "package": "wavical-launcher",
+    "replacement": "Ok(Default::default())",
+    "span": {
+      "end": {
+        "column": 6,
+        "line": 388
+      },
+      "start": {
+        "column": 5,
+        "line": 340
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ replace && with || in resolve_and_verify_launch\n@@ -336,17 +336,17 @@\n \n /// Validate layout, run `prepare_launch`, verify shell & assets, and fall back to `previous`\n /// if the active version fails integrity checks.\n pub fn resolve_and_verify_launch(install_root: &Path) -> Result<VerifiedLaunch, LauncherError> {\n     let (updater_dir, versions_dir) = validate_updater_layout(install_root)?;\n \n     let current_file = updater_dir.join(\"current\");\n     if current_file.is_file()\n-        && let Ok(raw) = fs::read_to_string(&current_file)\n+        || /* ~ changed by cargo-mutants ~ */ let Ok(raw) = fs::read_to_string(&current_file)\n     {\n         let trimmed = raw.trim();\n         if !trimmed.is_empty() {\n             resolve_contained_version_dir(&updater_dir, trimmed)?;\n         }\n     }\n \n     let fallback = pick_fallback_version(&versions_dir).ok_or_else(|| {\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "resolve_and_verify_launch",
+      "return_type": "-> Result<VerifiedLaunch, LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 389
+        },
+        "start": {
+          "column": 1,
+          "line": 337
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:344:9: replace && with || in resolve_and_verify_launch",
+    "package": "wavical-launcher",
+    "replacement": "||",
+    "span": {
+      "end": {
+        "column": 11,
+        "line": 344
+      },
+      "start": {
+        "column": 9,
+        "line": 344
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ delete ! in resolve_and_verify_launch\n@@ -339,17 +339,17 @@\n pub fn resolve_and_verify_launch(install_root: &Path) -> Result<VerifiedLaunch, LauncherError> {\n     let (updater_dir, versions_dir) = validate_updater_layout(install_root)?;\n \n     let current_file = updater_dir.join(\"current\");\n     if current_file.is_file()\n         && let Ok(raw) = fs::read_to_string(&current_file)\n     {\n         let trimmed = raw.trim();\n-        if !trimmed.is_empty() {\n+        if  /* ~ changed by cargo-mutants ~ */trimmed.is_empty() {\n             resolve_contained_version_dir(&updater_dir, trimmed)?;\n         }\n     }\n \n     let fallback = pick_fallback_version(&versions_dir).ok_or_else(|| {\n         LauncherError::InvalidLayout(\"no valid version directories under updater/versions\".into())\n     })?;\n \n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "resolve_and_verify_launch",
+      "return_type": "-> Result<VerifiedLaunch, LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 389
+        },
+        "start": {
+          "column": 1,
+          "line": 337
+        }
+      }
+    },
+    "genre": "UnaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:347:12: delete ! in resolve_and_verify_launch",
+    "package": "wavical-launcher",
+    "replacement": "",
+    "span": {
+      "end": {
+        "column": 13,
+        "line": 347
+      },
+      "start": {
+        "column": 12,
+        "line": 347
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ replace && with || in resolve_and_verify_launch\n@@ -364,17 +364,17 @@\n             shell_path,\n             package,\n             rolled_back_from: target.rolled_back_from,\n             previous_version,\n         }),\n         Err(primary_err) => {\n             if let Some(ref prev) = previous_version\n                 && prev != &target.version\n-                && let Ok((version_dir, app_dir, shell_path, package)) =\n+                || /* ~ changed by cargo-mutants ~ */ let Ok((version_dir, app_dir, shell_path, package)) =\n                     verify_version_dir(&updater_dir, prev)\n             {\n                 atomic_write_bytes(&updater_dir.join(\"current\"), format!(\"{prev}\\n\").as_bytes())?;\n                 return Ok(VerifiedLaunch {\n                     version: prev.clone(),\n                     version_dir,\n                     app_dir,\n                     shell_path,\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "resolve_and_verify_launch",
+      "return_type": "-> Result<VerifiedLaunch, LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 389
+        },
+        "start": {
+          "column": 1,
+          "line": 337
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:372:17: replace && with || in resolve_and_verify_launch",
+    "package": "wavical-launcher",
+    "replacement": "||",
+    "span": {
+      "end": {
+        "column": 19,
+        "line": 372
+      },
+      "start": {
+        "column": 17,
+        "line": 372
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ replace && with || in resolve_and_verify_launch\n@@ -363,17 +363,17 @@\n             app_dir,\n             shell_path,\n             package,\n             rolled_back_from: target.rolled_back_from,\n             previous_version,\n         }),\n         Err(primary_err) => {\n             if let Some(ref prev) = previous_version\n-                && prev != &target.version\n+                || /* ~ changed by cargo-mutants ~ */ prev != &target.version\n                 && let Ok((version_dir, app_dir, shell_path, package)) =\n                     verify_version_dir(&updater_dir, prev)\n             {\n                 atomic_write_bytes(&updater_dir.join(\"current\"), format!(\"{prev}\\n\").as_bytes())?;\n                 return Ok(VerifiedLaunch {\n                     version: prev.clone(),\n                     version_dir,\n                     app_dir,\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "resolve_and_verify_launch",
+      "return_type": "-> Result<VerifiedLaunch, LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 389
+        },
+        "start": {
+          "column": 1,
+          "line": 337
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:371:17: replace && with || in resolve_and_verify_launch",
+    "package": "wavical-launcher",
+    "replacement": "||",
+    "span": {
+      "end": {
+        "column": 19,
+        "line": 371
+      },
+      "start": {
+        "column": 17,
+        "line": 371
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ replace != with == in resolve_and_verify_launch\n@@ -363,17 +363,17 @@\n             app_dir,\n             shell_path,\n             package,\n             rolled_back_from: target.rolled_back_from,\n             previous_version,\n         }),\n         Err(primary_err) => {\n             if let Some(ref prev) = previous_version\n-                && prev != &target.version\n+                && prev == /* ~ changed by cargo-mutants ~ */ &target.version\n                 && let Ok((version_dir, app_dir, shell_path, package)) =\n                     verify_version_dir(&updater_dir, prev)\n             {\n                 atomic_write_bytes(&updater_dir.join(\"current\"), format!(\"{prev}\\n\").as_bytes())?;\n                 return Ok(VerifiedLaunch {\n                     version: prev.clone(),\n                     version_dir,\n                     app_dir,\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "resolve_and_verify_launch",
+      "return_type": "-> Result<VerifiedLaunch, LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 389
+        },
+        "start": {
+          "column": 1,
+          "line": 337
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:371:25: replace != with == in resolve_and_verify_launch",
+    "package": "wavical-launcher",
+    "replacement": "==",
+    "span": {
+      "end": {
+        "column": 27,
+        "line": 371
+      },
+      "start": {
+        "column": 25,
+        "line": 371
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ replace maybe_self_replace_launcher -> Result<Option<u64>, LauncherError> with Ok(None)\n@@ -416,72 +416,17 @@\n /// Check whether `versions/<v>` ships a newer launcher binary and perform rename-and-swap\n /// self-replacement, keeping `<exe>.old` on disk until the new launcher starts cleanly.\n pub fn maybe_self_replace_launcher(\n     current_exe: &Path,\n     current_launcher_version: u64,\n     verified: &VerifiedLaunch,\n     passthrough_args: &[String],\n ) -> Result<Option<u64>, LauncherError> {\n-    let Some(new_ver) = verified.package.launcher_version else {\n-        return Ok(None);\n-    };\n-    if new_ver <= current_launcher_version {\n-        return Ok(None);\n-    }\n-    let (Some(exe_name), Some(expected_sha)) = (\n-        verified.package.launcher_exe.as_deref(),\n-        verified.package.launcher_sha256.as_deref(),\n-    ) else {\n-        return Ok(None);\n-    };\n-\n-    validate_single_safe_filename(exe_name)?;\n-    let staged_launcher = verified.version_dir.join(exe_name);\n-    if !staged_launcher.is_file() {\n-        return Err(LauncherError::IntegrityFailed(\n-            \"staged launcher binary missing\".to_string(),\n-        ));\n-    }\n-    let canon_ver = fs::canonicalize(&verified.version_dir)?;\n-    let canon_staged = fs::canonicalize(&staged_launcher)?;\n-    if !canon_staged.starts_with(&canon_ver) {\n-        return Err(LauncherError::IntegrityFailed(\n-            \"staged launcher escapes version directory\".to_string(),\n-        ));\n-    }\n-    let actual_sha = sha256_file_hex(&canon_staged)?;\n-    if !actual_sha.eq_ignore_ascii_case(expected_sha.trim()) {\n-        return Err(LauncherError::IntegrityFailed(\n-            \"staged launcher SHA-256 mismatch\".to_string(),\n-        ));\n-    }\n-\n-    let old_path = current_exe.with_extension(\"exe.old\");\n-    if old_path.exists() {\n-        let _ = fs::remove_file(&old_path);\n-    }\n-    fs::rename(current_exe, &old_path)?;\n-\n-    if let Err(err) = copy_with_sync(&canon_staged, current_exe) {\n-        let _ = fs::rename(&old_path, current_exe);\n-        return Err(err);\n-    }\n-\n-    let mut cmd = Command::new(current_exe);\n-    cmd.args(passthrough_args);\n-    match cmd.spawn() {\n-        Ok(_) => Ok(Some(new_ver)),\n-        Err(err) => {\n-            // Roll back launcher binary if new launcher failed to spawn\n-            let _ = fs::remove_file(current_exe);\n-            let _ = fs::rename(&old_path, current_exe);\n-            Err(LauncherError::SpawnFailed(err.to_string()))\n-        }\n-    }\n+    Ok(None) /* ~ changed by cargo-mutants ~ */\n }\n \n fn copy_with_sync(src: &Path, dst: &Path) -> Result<(), LauncherError> {\n     let mut reader = File::open(src)?;\n     let mut writer = File::create(dst)?;\n     io::copy(&mut reader, &mut writer)?;\n     writer.sync_all()?;\n     Ok(())\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "maybe_self_replace_launcher",
+      "return_type": "-> Result<Option<u64>, LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 480
+        },
+        "start": {
+          "column": 1,
+          "line": 416
+        }
+      }
+    },
+    "genre": "FnValue",
+    "name": "crates/wavical-launcher/src/lib.rs:424:5: replace maybe_self_replace_launcher -> Result<Option<u64>, LauncherError> with Ok(None)",
+    "package": "wavical-launcher",
+    "replacement": "Ok(None)",
+    "span": {
+      "end": {
+        "column": 6,
+        "line": 479
+      },
+      "start": {
+        "column": 5,
+        "line": 424
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ replace maybe_self_replace_launcher -> Result<Option<u64>, LauncherError> with Ok(Some(0))\n@@ -416,72 +416,17 @@\n /// Check whether `versions/<v>` ships a newer launcher binary and perform rename-and-swap\n /// self-replacement, keeping `<exe>.old` on disk until the new launcher starts cleanly.\n pub fn maybe_self_replace_launcher(\n     current_exe: &Path,\n     current_launcher_version: u64,\n     verified: &VerifiedLaunch,\n     passthrough_args: &[String],\n ) -> Result<Option<u64>, LauncherError> {\n-    let Some(new_ver) = verified.package.launcher_version else {\n-        return Ok(None);\n-    };\n-    if new_ver <= current_launcher_version {\n-        return Ok(None);\n-    }\n-    let (Some(exe_name), Some(expected_sha)) = (\n-        verified.package.launcher_exe.as_deref(),\n-        verified.package.launcher_sha256.as_deref(),\n-    ) else {\n-        return Ok(None);\n-    };\n-\n-    validate_single_safe_filename(exe_name)?;\n-    let staged_launcher = verified.version_dir.join(exe_name);\n-    if !staged_launcher.is_file() {\n-        return Err(LauncherError::IntegrityFailed(\n-            \"staged launcher binary missing\".to_string(),\n-        ));\n-    }\n-    let canon_ver = fs::canonicalize(&verified.version_dir)?;\n-    let canon_staged = fs::canonicalize(&staged_launcher)?;\n-    if !canon_staged.starts_with(&canon_ver) {\n-        return Err(LauncherError::IntegrityFailed(\n-            \"staged launcher escapes version directory\".to_string(),\n-        ));\n-    }\n-    let actual_sha = sha256_file_hex(&canon_staged)?;\n-    if !actual_sha.eq_ignore_ascii_case(expected_sha.trim()) {\n-        return Err(LauncherError::IntegrityFailed(\n-            \"staged launcher SHA-256 mismatch\".to_string(),\n-        ));\n-    }\n-\n-    let old_path = current_exe.with_extension(\"exe.old\");\n-    if old_path.exists() {\n-        let _ = fs::remove_file(&old_path);\n-    }\n-    fs::rename(current_exe, &old_path)?;\n-\n-    if let Err(err) = copy_with_sync(&canon_staged, current_exe) {\n-        let _ = fs::rename(&old_path, current_exe);\n-        return Err(err);\n-    }\n-\n-    let mut cmd = Command::new(current_exe);\n-    cmd.args(passthrough_args);\n-    match cmd.spawn() {\n-        Ok(_) => Ok(Some(new_ver)),\n-        Err(err) => {\n-            // Roll back launcher binary if new launcher failed to spawn\n-            let _ = fs::remove_file(current_exe);\n-            let _ = fs::rename(&old_path, current_exe);\n-            Err(LauncherError::SpawnFailed(err.to_string()))\n-        }\n-    }\n+    Ok(Some(0)) /* ~ changed by cargo-mutants ~ */\n }\n \n fn copy_with_sync(src: &Path, dst: &Path) -> Result<(), LauncherError> {\n     let mut reader = File::open(src)?;\n     let mut writer = File::create(dst)?;\n     io::copy(&mut reader, &mut writer)?;\n     writer.sync_all()?;\n     Ok(())\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "maybe_self_replace_launcher",
+      "return_type": "-> Result<Option<u64>, LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 480
+        },
+        "start": {
+          "column": 1,
+          "line": 416
+        }
+      }
+    },
+    "genre": "FnValue",
+    "name": "crates/wavical-launcher/src/lib.rs:424:5: replace maybe_self_replace_launcher -> Result<Option<u64>, LauncherError> with Ok(Some(0))",
+    "package": "wavical-launcher",
+    "replacement": "Ok(Some(0))",
+    "span": {
+      "end": {
+        "column": 6,
+        "line": 479
+      },
+      "start": {
+        "column": 5,
+        "line": 424
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ replace maybe_self_replace_launcher -> Result<Option<u64>, LauncherError> with Ok(Some(1))\n@@ -416,72 +416,17 @@\n /// Check whether `versions/<v>` ships a newer launcher binary and perform rename-and-swap\n /// self-replacement, keeping `<exe>.old` on disk until the new launcher starts cleanly.\n pub fn maybe_self_replace_launcher(\n     current_exe: &Path,\n     current_launcher_version: u64,\n     verified: &VerifiedLaunch,\n     passthrough_args: &[String],\n ) -> Result<Option<u64>, LauncherError> {\n-    let Some(new_ver) = verified.package.launcher_version else {\n-        return Ok(None);\n-    };\n-    if new_ver <= current_launcher_version {\n-        return Ok(None);\n-    }\n-    let (Some(exe_name), Some(expected_sha)) = (\n-        verified.package.launcher_exe.as_deref(),\n-        verified.package.launcher_sha256.as_deref(),\n-    ) else {\n-        return Ok(None);\n-    };\n-\n-    validate_single_safe_filename(exe_name)?;\n-    let staged_launcher = verified.version_dir.join(exe_name);\n-    if !staged_launcher.is_file() {\n-        return Err(LauncherError::IntegrityFailed(\n-            \"staged launcher binary missing\".to_string(),\n-        ));\n-    }\n-    let canon_ver = fs::canonicalize(&verified.version_dir)?;\n-    let canon_staged = fs::canonicalize(&staged_launcher)?;\n-    if !canon_staged.starts_with(&canon_ver) {\n-        return Err(LauncherError::IntegrityFailed(\n-            \"staged launcher escapes version directory\".to_string(),\n-        ));\n-    }\n-    let actual_sha = sha256_file_hex(&canon_staged)?;\n-    if !actual_sha.eq_ignore_ascii_case(expected_sha.trim()) {\n-        return Err(LauncherError::IntegrityFailed(\n-            \"staged launcher SHA-256 mismatch\".to_string(),\n-        ));\n-    }\n-\n-    let old_path = current_exe.with_extension(\"exe.old\");\n-    if old_path.exists() {\n-        let _ = fs::remove_file(&old_path);\n-    }\n-    fs::rename(current_exe, &old_path)?;\n-\n-    if let Err(err) = copy_with_sync(&canon_staged, current_exe) {\n-        let _ = fs::rename(&old_path, current_exe);\n-        return Err(err);\n-    }\n-\n-    let mut cmd = Command::new(current_exe);\n-    cmd.args(passthrough_args);\n-    match cmd.spawn() {\n-        Ok(_) => Ok(Some(new_ver)),\n-        Err(err) => {\n-            // Roll back launcher binary if new launcher failed to spawn\n-            let _ = fs::remove_file(current_exe);\n-            let _ = fs::rename(&old_path, current_exe);\n-            Err(LauncherError::SpawnFailed(err.to_string()))\n-        }\n-    }\n+    Ok(Some(1)) /* ~ changed by cargo-mutants ~ */\n }\n \n fn copy_with_sync(src: &Path, dst: &Path) -> Result<(), LauncherError> {\n     let mut reader = File::open(src)?;\n     let mut writer = File::create(dst)?;\n     io::copy(&mut reader, &mut writer)?;\n     writer.sync_all()?;\n     Ok(())\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "maybe_self_replace_launcher",
+      "return_type": "-> Result<Option<u64>, LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 480
+        },
+        "start": {
+          "column": 1,
+          "line": 416
+        }
+      }
+    },
+    "genre": "FnValue",
+    "name": "crates/wavical-launcher/src/lib.rs:424:5: replace maybe_self_replace_launcher -> Result<Option<u64>, LauncherError> with Ok(Some(1))",
+    "package": "wavical-launcher",
+    "replacement": "Ok(Some(1))",
+    "span": {
+      "end": {
+        "column": 6,
+        "line": 479
+      },
+      "start": {
+        "column": 5,
+        "line": 424
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ replace <= with > in maybe_self_replace_launcher\n@@ -419,17 +419,17 @@\n     current_exe: &Path,\n     current_launcher_version: u64,\n     verified: &VerifiedLaunch,\n     passthrough_args: &[String],\n ) -> Result<Option<u64>, LauncherError> {\n     let Some(new_ver) = verified.package.launcher_version else {\n         return Ok(None);\n     };\n-    if new_ver <= current_launcher_version {\n+    if new_ver > /* ~ changed by cargo-mutants ~ */ current_launcher_version {\n         return Ok(None);\n     }\n     let (Some(exe_name), Some(expected_sha)) = (\n         verified.package.launcher_exe.as_deref(),\n         verified.package.launcher_sha256.as_deref(),\n     ) else {\n         return Ok(None);\n     };\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "maybe_self_replace_launcher",
+      "return_type": "-> Result<Option<u64>, LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 480
+        },
+        "start": {
+          "column": 1,
+          "line": 416
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:427:16: replace <= with > in maybe_self_replace_launcher",
+    "package": "wavical-launcher",
+    "replacement": ">",
+    "span": {
+      "end": {
+        "column": 18,
+        "line": 427
+      },
+      "start": {
+        "column": 16,
+        "line": 427
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ delete ! in maybe_self_replace_launcher\n@@ -431,17 +431,17 @@\n         verified.package.launcher_exe.as_deref(),\n         verified.package.launcher_sha256.as_deref(),\n     ) else {\n         return Ok(None);\n     };\n \n     validate_single_safe_filename(exe_name)?;\n     let staged_launcher = verified.version_dir.join(exe_name);\n-    if !staged_launcher.is_file() {\n+    if  /* ~ changed by cargo-mutants ~ */staged_launcher.is_file() {\n         return Err(LauncherError::IntegrityFailed(\n             \"staged launcher binary missing\".to_string(),\n         ));\n     }\n     let canon_ver = fs::canonicalize(&verified.version_dir)?;\n     let canon_staged = fs::canonicalize(&staged_launcher)?;\n     if !canon_staged.starts_with(&canon_ver) {\n         return Err(LauncherError::IntegrityFailed(\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "maybe_self_replace_launcher",
+      "return_type": "-> Result<Option<u64>, LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 480
+        },
+        "start": {
+          "column": 1,
+          "line": 416
+        }
+      }
+    },
+    "genre": "UnaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:439:8: delete ! in maybe_self_replace_launcher",
+    "package": "wavical-launcher",
+    "replacement": "",
+    "span": {
+      "end": {
+        "column": 9,
+        "line": 439
+      },
+      "start": {
+        "column": 8,
+        "line": 439
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ delete ! in maybe_self_replace_launcher\n@@ -438,17 +438,17 @@\n     let staged_launcher = verified.version_dir.join(exe_name);\n     if !staged_launcher.is_file() {\n         return Err(LauncherError::IntegrityFailed(\n             \"staged launcher binary missing\".to_string(),\n         ));\n     }\n     let canon_ver = fs::canonicalize(&verified.version_dir)?;\n     let canon_staged = fs::canonicalize(&staged_launcher)?;\n-    if !canon_staged.starts_with(&canon_ver) {\n+    if  /* ~ changed by cargo-mutants ~ */canon_staged.starts_with(&canon_ver) {\n         return Err(LauncherError::IntegrityFailed(\n             \"staged launcher escapes version directory\".to_string(),\n         ));\n     }\n     let actual_sha = sha256_file_hex(&canon_staged)?;\n     if !actual_sha.eq_ignore_ascii_case(expected_sha.trim()) {\n         return Err(LauncherError::IntegrityFailed(\n             \"staged launcher SHA-256 mismatch\".to_string(),\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "maybe_self_replace_launcher",
+      "return_type": "-> Result<Option<u64>, LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 480
+        },
+        "start": {
+          "column": 1,
+          "line": 416
+        }
+      }
+    },
+    "genre": "UnaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:446:8: delete ! in maybe_self_replace_launcher",
+    "package": "wavical-launcher",
+    "replacement": "",
+    "span": {
+      "end": {
+        "column": 9,
+        "line": 446
+      },
+      "start": {
+        "column": 8,
+        "line": 446
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ delete ! in maybe_self_replace_launcher\n@@ -444,17 +444,17 @@\n     let canon_ver = fs::canonicalize(&verified.version_dir)?;\n     let canon_staged = fs::canonicalize(&staged_launcher)?;\n     if !canon_staged.starts_with(&canon_ver) {\n         return Err(LauncherError::IntegrityFailed(\n             \"staged launcher escapes version directory\".to_string(),\n         ));\n     }\n     let actual_sha = sha256_file_hex(&canon_staged)?;\n-    if !actual_sha.eq_ignore_ascii_case(expected_sha.trim()) {\n+    if  /* ~ changed by cargo-mutants ~ */actual_sha.eq_ignore_ascii_case(expected_sha.trim()) {\n         return Err(LauncherError::IntegrityFailed(\n             \"staged launcher SHA-256 mismatch\".to_string(),\n         ));\n     }\n \n     let old_path = current_exe.with_extension(\"exe.old\");\n     if old_path.exists() {\n         let _ = fs::remove_file(&old_path);\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "maybe_self_replace_launcher",
+      "return_type": "-> Result<Option<u64>, LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 480
+        },
+        "start": {
+          "column": 1,
+          "line": 416
+        }
+      }
+    },
+    "genre": "UnaryOperator",
+    "name": "crates/wavical-launcher/src/lib.rs:452:8: delete ! in maybe_self_replace_launcher",
+    "package": "wavical-launcher",
+    "replacement": "",
+    "span": {
+      "end": {
+        "column": 9,
+        "line": 452
+      },
+      "start": {
+        "column": 8,
+        "line": 452
+      }
+    }
+  },
+  {
+    "diff": "--- crates/wavical-launcher/src/lib.rs\n+++ replace apply_installer_handoff -> Result<(), LauncherError> with Ok(())\n@@ -605,23 +605,17 @@\n }\n \n /// Apply an installer upgrade handoff: validate `new_version`, verify its files, and atomically\n /// update `updater/current` without touching `updater/previous` or user data (WP4 Task 7).\n pub fn apply_installer_handoff(\n     install_root: &Path,\n     new_version: &str,\n ) -> Result<(), LauncherError> {\n-    let (updater_dir, _) = validate_updater_layout(install_root)?;\n-    let _ = verify_version_dir(&updater_dir, new_version)?;\n-    atomic_write_bytes(\n-        &updater_dir.join(\"current\"),\n-        format!(\"{new_version}\\n\").as_bytes(),\n-    )?;\n-    Ok(())\n+    Ok(()) /* ~ changed by cargo-mutants ~ */\n }\n \n /// Run the full launcher flow against `install_root` and return the spawned shell child.\n pub fn run_launcher(\n     install_root: &Path,\n     current_exe: Option<&Path>,\n     raw_args: &[String],\n     local_appdata: Option<&Path>,\n",
+    "file": "crates/wavical-launcher/src/lib.rs",
+    "function": {
+      "function_name": "apply_installer_handoff",
+      "return_type": "-> Result<(), LauncherError>",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 620
+        },
+        "start": {
+          "column": 1,
+          "line": 607
+        }
+      }
+    },
+    "genre": "FnValue",
+    "name": "crates/wavical-launcher/src/lib.rs:613:5: replace apply_installer_handoff -> Result<(), LauncherError> with Ok(())",
+    "package": "wavical-launcher",
+    "replacement": "Ok(())",
+    "span": {
+      "end": {
+        "column": 11,
+        "line": 619
+      },
+      "start": {
+        "column": 5,
+        "line": 613
       }
     }
   }

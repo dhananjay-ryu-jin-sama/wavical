@@ -1,0 +1,21 @@
+--- crates/wavical-launcher/src/lib.rs
++++ delete ! in validate_updater_layout
+@@ -116,17 +116,17 @@
+             "executable filename must be a single path component".to_string(),
+         )),
+     }
+ }
+ 
+ /// Validate that `install_root/updater` and `install_root/updater/versions` exist and
+ /// are contained within `install_root` (no symlink/junction escapes).
+ pub fn validate_updater_layout(install_root: &Path) -> Result<(PathBuf, PathBuf), LauncherError> {
+-    if !install_root.is_dir() {
++    if  /* ~ changed by cargo-mutants ~ */install_root.is_dir() {
+         return Err(LauncherError::InvalidLayout(
+             "install root directory does not exist".to_string(),
+         ));
+     }
+     let canon_root = fs::canonicalize(install_root)?;
+     let updater_dir = install_root.join("updater");
+     if !updater_dir.is_dir() {
+         return Err(LauncherError::InvalidLayout(

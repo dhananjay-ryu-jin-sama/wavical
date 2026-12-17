@@ -8,25 +8,25 @@
       "phase_results": [
         {
           "phase": "Build",
-          "duration": 76.1683545,
+          "duration": 135.1970287,
           "process_status": "Success",
           "argv": [
             "C:\\Users\\DHANANS\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
             "test",
             "--no-run",
             "--verbose",
-            "--package=wavical-ipc@0.1.0"
+            "--package=wavical-launcher@1.2.2"
           ]
         },
         {
           "phase": "Test",
-          "duration": 16.6706812,
+          "duration": 26.236741,
           "process_status": "Success",
           "argv": [
             "C:\\Users\\DHANANS\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
             "test",
             "--verbose",
-            "--package=wavical-ipc@0.1.0"
+            "--package=wavical-launcher@1.2.2"
           ]
         }
       ]
@@ -34,49 +34,515 @@
     {
       "scenario": {
         "Mutant": {
-          "name": "crates/wavical-ipc/src/grants.rs:20:53: replace * with +",
-          "package": "wavical-ipc",
-          "file": "crates/wavical-ipc/src/grants.rs",
-          "function": null,
+          "name": "crates/wavical-launcher/src/lib.rs:124:5: replace validate_updater_layout -> Result<(PathBuf, PathBuf), LauncherError> with Ok((Default::default(), Default::default()))",
+          "package": "wavical-launcher",
+          "file": "crates/wavical-launcher/src/lib.rs",
+          "function": {
+            "function_name": "validate_updater_layout",
+            "return_type": "-> Result<(PathBuf, PathBuf), LauncherError>",
+            "span": {
+              "start": {
+                "line": 121,
+                "column": 1
+              },
+              "end": {
+                "line": 157,
+                "column": 2
+              }
+            }
+          },
           "span": {
             "start": {
-              "line": 20,
-              "column": 53
+              "line": 124,
+              "column": 5
             },
             "end": {
-              "line": 20,
+              "line": 156,
+              "column": 36
+            }
+          },
+          "replacement": "Ok((Default::default(), Default::default()))",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__wavical-launcher__src__lib.rs_line_124_col_5.log",
+      "diff_path": "diff/crates__wavical-launcher__src__lib.rs_line_124_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 5.2897002,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\DHANANS\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--package=wavical-launcher@1.2.2"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 24.5933169,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\DHANANS\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "test",
+            "--verbose",
+            "--package=wavical-launcher@1.2.2"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/wavical-launcher/src/lib.rs:124:8: delete ! in validate_updater_layout",
+          "package": "wavical-launcher",
+          "file": "crates/wavical-launcher/src/lib.rs",
+          "function": {
+            "function_name": "validate_updater_layout",
+            "return_type": "-> Result<(PathBuf, PathBuf), LauncherError>",
+            "span": {
+              "start": {
+                "line": 121,
+                "column": 1
+              },
+              "end": {
+                "line": 157,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 124,
+              "column": 8
+            },
+            "end": {
+              "line": 124,
+              "column": 9
+            }
+          },
+          "replacement": "",
+          "genre": "UnaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__wavical-launcher__src__lib.rs_line_124_col_8.log",
+      "diff_path": "diff/crates__wavical-launcher__src__lib.rs_line_124_col_8.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 5.7915471,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\DHANANS\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--package=wavical-launcher@1.2.2"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 20.73059,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\DHANANS\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "test",
+            "--verbose",
+            "--package=wavical-launcher@1.2.2"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/wavical-launcher/src/lib.rs:131:8: delete ! in validate_updater_layout",
+          "package": "wavical-launcher",
+          "file": "crates/wavical-launcher/src/lib.rs",
+          "function": {
+            "function_name": "validate_updater_layout",
+            "return_type": "-> Result<(PathBuf, PathBuf), LauncherError>",
+            "span": {
+              "start": {
+                "line": 121,
+                "column": 1
+              },
+              "end": {
+                "line": 157,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 131,
+              "column": 8
+            },
+            "end": {
+              "line": 131,
+              "column": 9
+            }
+          },
+          "replacement": "",
+          "genre": "UnaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__wavical-launcher__src__lib.rs_line_131_col_8.log",
+      "diff_path": "diff/crates__wavical-launcher__src__lib.rs_line_131_col_8.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.1969899999999996,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\DHANANS\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--package=wavical-launcher@1.2.2"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 15.2700549,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\DHANANS\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "test",
+            "--verbose",
+            "--package=wavical-launcher@1.2.2"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/wavical-launcher/src/lib.rs:137:48: replace || with && in validate_updater_layout",
+          "package": "wavical-launcher",
+          "file": "crates/wavical-launcher/src/lib.rs",
+          "function": {
+            "function_name": "validate_updater_layout",
+            "return_type": "-> Result<(PathBuf, PathBuf), LauncherError>",
+            "span": {
+              "start": {
+                "line": 121,
+                "column": 1
+              },
+              "end": {
+                "line": 157,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 137,
+              "column": 48
+            },
+            "end": {
+              "line": 137,
+              "column": 50
+            }
+          },
+          "replacement": "&&",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "MissedMutant",
+      "log_path": "log/crates__wavical-launcher__src__lib.rs_line_137_col_48.log",
+      "diff_path": "diff/crates__wavical-launcher__src__lib.rs_line_137_col_48.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.5065548,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\DHANANS\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--package=wavical-launcher@1.2.2"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 13.1960343,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\DHANANS\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "test",
+            "--verbose",
+            "--package=wavical-launcher@1.2.2"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/wavical-launcher/src/lib.rs:137:8: delete ! in validate_updater_layout",
+          "package": "wavical-launcher",
+          "file": "crates/wavical-launcher/src/lib.rs",
+          "function": {
+            "function_name": "validate_updater_layout",
+            "return_type": "-> Result<(PathBuf, PathBuf), LauncherError>",
+            "span": {
+              "start": {
+                "line": 121,
+                "column": 1
+              },
+              "end": {
+                "line": 157,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 137,
+              "column": 8
+            },
+            "end": {
+              "line": 137,
+              "column": 9
+            }
+          },
+          "replacement": "",
+          "genre": "UnaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__wavical-launcher__src__lib.rs_line_137_col_8.log",
+      "diff_path": "diff/crates__wavical-launcher__src__lib.rs_line_137_col_8.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 7.3685471,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\DHANANS\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--package=wavical-launcher@1.2.2"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 45.4180608,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\DHANANS\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "test",
+            "--verbose",
+            "--package=wavical-launcher@1.2.2"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/wavical-launcher/src/lib.rs:137:65: replace == with != in validate_updater_layout",
+          "package": "wavical-launcher",
+          "file": "crates/wavical-launcher/src/lib.rs",
+          "function": {
+            "function_name": "validate_updater_layout",
+            "return_type": "-> Result<(PathBuf, PathBuf), LauncherError>",
+            "span": {
+              "start": {
+                "line": 121,
+                "column": 1
+              },
+              "end": {
+                "line": 157,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 137,
+              "column": 65
+            },
+            "end": {
+              "line": 137,
+              "column": 67
+            }
+          },
+          "replacement": "!=",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__wavical-launcher__src__lib.rs_line_137_col_65.log",
+      "diff_path": "diff/crates__wavical-launcher__src__lib.rs_line_137_col_65.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 3.5688876,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\DHANANS\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--package=wavical-launcher@1.2.2"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 12.2902059,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\DHANANS\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "test",
+            "--verbose",
+            "--package=wavical-launcher@1.2.2"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/wavical-launcher/src/lib.rs:144:8: delete ! in validate_updater_layout",
+          "package": "wavical-launcher",
+          "file": "crates/wavical-launcher/src/lib.rs",
+          "function": {
+            "function_name": "validate_updater_layout",
+            "return_type": "-> Result<(PathBuf, PathBuf), LauncherError>",
+            "span": {
+              "start": {
+                "line": 121,
+                "column": 1
+              },
+              "end": {
+                "line": 157,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 144,
+              "column": 8
+            },
+            "end": {
+              "line": 144,
+              "column": 9
+            }
+          },
+          "replacement": "",
+          "genre": "UnaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__wavical-launcher__src__lib.rs_line_144_col_8.log",
+      "diff_path": "diff/crates__wavical-launcher__src__lib.rs_line_144_col_8.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.3691004,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\DHANANS\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "test",
+            "--no-run",
+            "--verbose",
+            "--package=wavical-launcher@1.2.2"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 11.987748,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\DHANANS\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "test",
+            "--verbose",
+            "--package=wavical-launcher@1.2.2"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/wavical-launcher/src/lib.rs:150:52: replace || with && in validate_updater_layout",
+          "package": "wavical-launcher",
+          "file": "crates/wavical-launcher/src/lib.rs",
+          "function": {
+            "function_name": "validate_updater_layout",
+            "return_type": "-> Result<(PathBuf, PathBuf), LauncherError>",
+            "span": {
+              "start": {
+                "line": 121,
+                "column": 1
+              },
+              "end": {
+                "line": 157,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 150,
+              "column": 52
+            },
+            "end": {
+              "line": 150,
               "column": 54
             }
           },
-          "replacement": "+",
+          "replacement": "&&",
           "genre": "BinaryOperator"
         }
       },
       "summary": "MissedMutant",
-      "log_path": "log/crates__wavical-ipc__src__grants.rs_line_20_col_53.log",
-      "diff_path": "diff/crates__wavical-ipc__src__grants.rs_line_20_col_53.diff",
+      "log_path": "log/crates__wavical-launcher__src__lib.rs_line_150_col_52.log",
+      "diff_path": "diff/crates__wavical-launcher__src__lib.rs_line_150_col_52.diff",
       "phase_results": [
         {
           "phase": "Build",
-          "duration": 2.8973849,
+          "duration": 26.0507521,
           "process_status": "Success",
           "argv": [
             "C:\\Users\\DHANANS\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
             "test",
             "--no-run",
             "--verbose",
-            "--package=wavical-ipc@0.1.0"
+            "--package=wavical-launcher@1.2.2"
           ]
         },
         {
           "phase": "Test",
-          "duration": 20.6109689,
+          "duration": 16.7993802,
           "process_status": "Success",
           "argv": [
             "C:\\Users\\DHANANS\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
             "test",
             "--verbose",
-            "--package=wavical-ipc@0.1.0"
+            "--package=wavical-launcher@1.2.2"
           ]
         }
       ]
@@ -84,49 +550,64 @@
     {
       "scenario": {
         "Mutant": {
-          "name": "crates/wavical-ipc/src/grants.rs:20:53: replace * with /",
-          "package": "wavical-ipc",
-          "file": "crates/wavical-ipc/src/grants.rs",
-          "function": null,
-          "span": {
-            "start": {
-              "line": 20,
-              "column": 53
-            },
-            "end": {
-              "line": 20,
-              "column": 54
+          "name": "crates/wavical-launcher/src/lib.rs:150:8: delete ! in validate_updater_layout",
+          "package": "wavical-launcher",
+          "file": "crates/wavical-launcher/src/lib.rs",
+          "function": {
+            "function_name": "validate_updater_layout",
+            "return_type": "-> Result<(PathBuf, PathBuf), LauncherError>",
+            "span": {
+              "start": {
+                "line": 121,
+                "column": 1
+              },
+              "end": {
+                "line": 157,
+                "column": 2
+              }
             }
           },
-          "replacement": "/",
-          "genre": "BinaryOperator"
+          "span": {
+            "start": {
+              "line": 150,
+              "column": 8
+            },
+            "end": {
+              "line": 150,
+              "column": 9
+            }
+          },
+          "replacement": "",
+          "genre": "UnaryOperator"
         }
       },
-      "summary": "MissedMutant",
-      "log_path": "log/crates__wavical-ipc__src__grants.rs_line_20_col_53_001.log",
-      "diff_path": "diff/crates__wavical-ipc__src__grants.rs_line_20_col_53_001.diff",
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__wavical-launcher__src__lib.rs_line_150_col_8.log",
+      "diff_path": "diff/crates__wavical-launcher__src__lib.rs_line_150_col_8.diff",
       "phase_results": [
         {
           "phase": "Build",
-          "duration": 2.7148522,
+          "duration": 7.3224387,
           "process_status": "Success",
           "argv": [
             "C:\\Users\\DHANANS\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
             "test",
             "--no-run",
             "--verbose",
-            "--package=wavical-ipc@0.1.0"
+            "--package=wavical-launcher@1.2.2"
           ]
         },
         {
           "phase": "Test",
-          "duration": 14.8693375,
-          "process_status": "Success",
+          "duration": 12.142094,
+          "process_status": {
+            "Failure": 101
+          },
           "argv": [
             "C:\\Users\\DHANANS\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
             "test",
             "--verbose",
-            "--package=wavical-ipc@0.1.0"
+            "--package=wavical-launcher@1.2.2"
           ]
         }
       ]
@@ -134,49 +615,64 @@
     {
       "scenario": {
         "Mutant": {
-          "name": "crates/wavical-ipc/src/grants.rs:20:46: replace * with +",
-          "package": "wavical-ipc",
-          "file": "crates/wavical-ipc/src/grants.rs",
-          "function": null,
-          "span": {
-            "start": {
-              "line": 20,
-              "column": 46
-            },
-            "end": {
-              "line": 20,
-              "column": 47
+          "name": "crates/wavical-launcher/src/lib.rs:150:70: replace == with != in validate_updater_layout",
+          "package": "wavical-launcher",
+          "file": "crates/wavical-launcher/src/lib.rs",
+          "function": {
+            "function_name": "validate_updater_layout",
+            "return_type": "-> Result<(PathBuf, PathBuf), LauncherError>",
+            "span": {
+              "start": {
+                "line": 121,
+                "column": 1
+              },
+              "end": {
+                "line": 157,
+                "column": 2
+              }
             }
           },
-          "replacement": "+",
+          "span": {
+            "start": {
+              "line": 150,
+              "column": 70
+            },
+            "end": {
+              "line": 150,
+              "column": 72
+            }
+          },
+          "replacement": "!=",
           "genre": "BinaryOperator"
         }
       },
-      "summary": "MissedMutant",
-      "log_path": "log/crates__wavical-ipc__src__grants.rs_line_20_col_46.log",
-      "diff_path": "diff/crates__wavical-ipc__src__grants.rs_line_20_col_46.diff",
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__wavical-launcher__src__lib.rs_line_150_col_70.log",
+      "diff_path": "diff/crates__wavical-launcher__src__lib.rs_line_150_col_70.diff",
       "phase_results": [
         {
           "phase": "Build",
-          "duration": 2.9087568,
+          "duration": 11.5077987,
           "process_status": "Success",
           "argv": [
             "C:\\Users\\DHANANS\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
             "test",
             "--no-run",
             "--verbose",
-            "--package=wavical-ipc@0.1.0"
+            "--package=wavical-launcher@1.2.2"
           ]
         },
         {
           "phase": "Test",
-          "duration": 12.5044547,
-          "process_status": "Success",
+          "duration": 20.8735409,
+          "process_status": {
+            "Failure": 101
+          },
           "argv": [
             "C:\\Users\\DHANANS\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
             "test",
             "--verbose",
-            "--package=wavical-ipc@0.1.0"
+            "--package=wavical-launcher@1.2.2"
           ]
         }
       ]
@@ -184,31 +680,44 @@
     {
       "scenario": {
         "Mutant": {
-          "name": "crates/wavical-ipc/src/grants.rs:20:46: replace * with /",
-          "package": "wavical-ipc",
-          "file": "crates/wavical-ipc/src/grants.rs",
-          "function": null,
-          "span": {
-            "start": {
-              "line": 20,
-              "column": 46
-            },
-            "end": {
-              "line": 20,
-              "column": 47
+          "name": "crates/wavical-launcher/src/lib.rs:177:5: replace verify_version_dir -> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError> with Ok((Default::default(), Default::default(), Default::default(), Default::default()))",
+          "package": "wavical-launcher",
+          "file": "crates/wavical-launcher/src/lib.rs",
+          "function": {
+            "function_name": "verify_version_dir",
+            "return_type": "-> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError>",
+            "span": {
+              "start": {
+                "line": 171,
+                "column": 1
+              },
+              "end": {
+                "line": 325,
+                "column": 2
+              }
             }
           },
-          "replacement": "/",
-          "genre": "BinaryOperator"
+          "span": {
+            "start": {
+              "line": 177,
+              "column": 5
+            },
+            "end": {
+              "line": 324,
+              "column": 49
+            }
+          },
+          "replacement": "Ok((Default::default(), Default::default(), Default::default(), Default::default()))",
+          "genre": "FnValue"
         }
       },
       "summary": "Unviable",
-      "log_path": "log/crates__wavical-ipc__src__grants.rs_line_20_col_46_001.log",
-      "diff_path": "diff/crates__wavical-ipc__src__grants.rs_line_20_col_46_001.diff",
+      "log_path": "log/crates__wavical-launcher__src__lib.rs_line_177_col_5.log",
+      "diff_path": "diff/crates__wavical-launcher__src__lib.rs_line_177_col_5.diff",
       "phase_results": [
         {
           "phase": "Build",
-          "duration": 1.5967213,
+          "duration": 1.0997748,
           "process_status": {
             "Failure": 101
           },
@@ -217,69 +726,19 @@
             "test",
             "--no-run",
             "--verbose",
-            "--package=wavical-ipc@0.1.0"
-          ]
-        }
-      ]
-    },
-    {
-      "scenario": {
-        "Mutant": {
-          "name": "crates/wavical-ipc/src/grants.rs:23:54: replace * with +",
-          "package": "wavical-ipc",
-          "file": "crates/wavical-ipc/src/grants.rs",
-          "function": null,
-          "span": {
-            "start": {
-              "line": 23,
-              "column": 54
-            },
-            "end": {
-              "line": 23,
-              "column": 55
-            }
-          },
-          "replacement": "+",
-          "genre": "BinaryOperator"
-        }
-      },
-      "summary": "MissedMutant",
-      "log_path": "log/crates__wavical-ipc__src__grants.rs_line_23_col_54.log",
-      "diff_path": "diff/crates__wavical-ipc__src__grants.rs_line_23_col_54.diff",
-      "phase_results": [
-        {
-          "phase": "Build",
-          "duration": 2.6080563,
-          "process_status": "Success",
-          "argv": [
-            "C:\\Users\\DHANANS\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
-            "test",
-            "--no-run",
-            "--verbose",
-            "--package=wavical-ipc@0.1.0"
-          ]
-        },
-        {
-          "phase": "Test",
-          "duration": 17.2182375,
-          "process_status": "Success",
-          "argv": [
-            "C:\\Users\\DHANANS\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
-            "test",
-            "--verbose",
-            "--package=wavical-ipc@0.1.0"
+            "--package=wavical-launcher@1.2.2"
           ]
         }
       ]
     }
   ],
-  "total_mutants": 5,
-  "missed": 4,
-  "caught": 0,
+  "total_mutants": 11,
+  "missed": 2,
+  "caught": 8,
   "timeout": 0,
   "unviable": 1,
   "success": 0,
-  "start_time": "2026-10-26T07:38:11.3232771Z",
+  "start_time": "2026-12-17T03:59:41.8597047Z",
   "end_time": null,
   "cargo_mutants_version": "27.1.0"
 }

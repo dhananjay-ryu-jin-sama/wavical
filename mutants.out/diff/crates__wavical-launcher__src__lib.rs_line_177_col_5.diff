@@ -1,0 +1,168 @@
+--- crates/wavical-launcher/src/lib.rs
++++ replace verify_version_dir -> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError> with Ok((Default::default(), Default::default(), Default::default(), Default::default()))
+@@ -169,164 +169,17 @@
+ }
+ 
+ /// Verify a specific version directory (`versions/<version>`) against `package.json`,
+ /// `<appId>-shell.exe` SHA-256, and every asset in `app/wavical-manifest.json`.
+ pub fn verify_version_dir(
+     updater_dir: &Path,
+     version: &str,
+ ) -> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError> {
+-    let version_dir = resolve_contained_version_dir(updater_dir, version)?;
+-    if !version_dir.is_dir() {
+-        return Err(LauncherError::IntegrityFailed(format!(
+-            "version directory '{version}' does not exist"
+-        )));
+-    }
+-    let canon_ver = fs::canonicalize(&version_dir)?;
+-
+-    let pkg_path = version_dir.join("package.json");
+-    if !pkg_path.is_file() {
+-        return Err(LauncherError::IntegrityFailed(format!(
+-            "package.json missing for version '{version}'"
+-        )));
+-    }
+-    let canon_pkg = fs::canonicalize(&pkg_path)?;
+-    if !canon_pkg.starts_with(&canon_ver) {
+-        return Err(LauncherError::IntegrityFailed(
+-            "package.json escapes version directory".to_string(),
+-        ));
+-    }
+-    let pkg_raw = fs::read(&pkg_path)?;
+-    let pkg: VersionPackageRecord = serde_json::from_slice(&pkg_raw).map_err(|e| {
+-        LauncherError::IntegrityFailed(format!("invalid package.json for '{version}': {e}"))
+-    })?;
+-
+-    if !is_safe_app_id_for_path(&pkg.app_id) {
+-        return Err(LauncherError::IntegrityFailed(
+-            "invalid appId in package.json".to_string(),
+-        ));
+-    }
+-    if pkg.version != version {
+-        return Err(LauncherError::IntegrityFailed(format!(
+-            "package.json version '{}' does not match folder '{version}'",
+-            pkg.version
+-        )));
+-    }
+-
+-    validate_single_safe_filename(&pkg.shell_exe)?;
+-    let shell_path = version_dir.join(&pkg.shell_exe);
+-    if !shell_path.is_file() {
+-        return Err(LauncherError::IntegrityFailed(format!(
+-            "shell binary missing for version '{version}'"
+-        )));
+-    }
+-    let canon_shell = fs::canonicalize(&shell_path)?;
+-    if !canon_shell.starts_with(&canon_ver) {
+-        return Err(LauncherError::IntegrityFailed(
+-            "shell binary escapes version directory".to_string(),
+-        ));
+-    }
+-    let actual_shell_hash = sha256_file_hex(&canon_shell)?;
+-    if !actual_shell_hash.eq_ignore_ascii_case(pkg.shell_sha256.trim()) {
+-        return Err(LauncherError::IntegrityFailed(format!(
+-            "shell SHA-256 mismatch for version '{version}'"
+-        )));
+-    }
+-
+-    let app_dir = version_dir.join("app");
+-    if !app_dir.is_dir() {
+-        return Err(LauncherError::IntegrityFailed(format!(
+-            "app directory missing for version '{version}'"
+-        )));
+-    }
+-    let canon_app = fs::canonicalize(&app_dir)?;
+-    if !canon_app.starts_with(&canon_ver) {
+-        return Err(LauncherError::IntegrityFailed(
+-            "app directory escapes version directory".to_string(),
+-        ));
+-    }
+-
+-    let manifest_path = app_dir.join("wavical-manifest.json");
+-    if !manifest_path.is_file() {
+-        return Err(LauncherError::IntegrityFailed(format!(
+-            "wavical-manifest.json missing for version '{version}'"
+-        )));
+-    }
+-    let canon_manifest = fs::canonicalize(&manifest_path)?;
+-    if !canon_manifest.starts_with(&canon_app) {
+-        return Err(LauncherError::IntegrityFailed(
+-            "wavical-manifest.json escapes app directory".to_string(),
+-        ));
+-    }
+-    let manifest_raw = fs::read(&manifest_path)?;
+-    let manifest: AppManifestSubset = serde_json::from_slice(&manifest_raw).map_err(|e| {
+-        LauncherError::IntegrityFailed(format!("invalid wavical-manifest.json: {e}"))
+-    })?;
+-
+-    if manifest.app_id != pkg.app_id {
+-        return Err(LauncherError::IntegrityFailed(
+-            "wavical-manifest.json appId does not match package.json".to_string(),
+-        ));
+-    }
+-    if manifest.mode != pkg.mode {
+-        return Err(LauncherError::IntegrityFailed(
+-            "wavical-manifest.json mode does not match package.json".to_string(),
+-        ));
+-    }
+-
+-    if manifest.mode == "safe"
+-        && let Some(ref expected_allowlist_sha) = manifest.allowlist_sha256
+-    {
+-        let allowlist_path = app_dir.join("wavical.allowlist.json");
+-        if !allowlist_path.is_file() {
+-            return Err(LauncherError::IntegrityFailed(
+-                "wavical.allowlist.json missing in safe mode".to_string(),
+-            ));
+-        }
+-        let canon_allowlist = fs::canonicalize(&allowlist_path)?;
+-        if !canon_allowlist.starts_with(&canon_app) {
+-            return Err(LauncherError::IntegrityFailed(
+-                "wavical.allowlist.json escapes app directory".to_string(),
+-            ));
+-        }
+-        let actual_allowlist = sha256_file_hex(&canon_allowlist)?;
+-        if !actual_allowlist.eq_ignore_ascii_case(expected_allowlist_sha.trim()) {
+-            return Err(LauncherError::IntegrityFailed(
+-                "wavical.allowlist.json SHA-256 mismatch".to_string(),
+-            ));
+-        }
+-    }
+-
+-    let mut seen_assets = HashSet::new();
+-    for (rel_path, expected_sha) in &manifest.assets {
+-        let safe_rel = validate_archive_entry_path(rel_path, false, false, &mut seen_assets)
+-            .map_err(|e| {
+-                LauncherError::IntegrityFailed(format!("unsafe asset path '{rel_path}': {e}"))
+-            })?;
+-        let asset_path = app_dir.join(safe_rel);
+-        if !asset_path.is_file() {
+-            return Err(LauncherError::IntegrityFailed(format!(
+-                "missing asset '{rel_path}' in version '{version}'"
+-            )));
+-        }
+-        let canon_asset = fs::canonicalize(&asset_path)?;
+-        if !canon_asset.starts_with(&canon_app) {
+-            return Err(LauncherError::IntegrityFailed(format!(
+-                "asset '{rel_path}' escapes app directory"
+-            )));
+-        }
+-        let actual_sha = sha256_file_hex(&canon_asset)?;
+-        if !actual_sha.eq_ignore_ascii_case(expected_sha.trim()) {
+-            return Err(LauncherError::IntegrityFailed(format!(
+-                "asset SHA-256 mismatch for '{rel_path}' in version '{version}'"
+-            )));
+-        }
+-    }
+-
+-    Ok((version_dir, app_dir, canon_shell, pkg))
++    Ok((Default::default(), Default::default(), Default::default(), Default::default())) /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ fn read_valid_previous_version(updater_dir: &Path) -> Option<String> {
+     let raw = fs::read_to_string(updater_dir.join("previous")).ok()?;
+     let trimmed = raw.trim().to_string();
+     if trimmed.is_empty() {
+         return None;
+     }

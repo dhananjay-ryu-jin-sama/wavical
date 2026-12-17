@@ -1,0 +1,21 @@
+--- crates/wavical-launcher/src/lib.rs
++++ replace == with != in validate_updater_layout
+@@ -142,17 +142,17 @@
+ 
+     let versions_dir = updater_dir.join("versions");
+     if !versions_dir.is_dir() {
+         return Err(LauncherError::InvalidLayout(
+             "updater/versions directory does not exist".to_string(),
+         ));
+     }
+     let canon_versions = fs::canonicalize(&versions_dir)?;
+-    if !canon_versions.starts_with(&canon_updater) || canon_versions == canon_updater {
++    if !canon_versions.starts_with(&canon_updater) || canon_versions != /* ~ changed by cargo-mutants ~ */ canon_updater {
+         return Err(LauncherError::InvalidLayout(
+             "versions directory escapes updater root".to_string(),
+         ));
+     }
+ 
+     Ok((updater_dir, versions_dir))
+ }
+ 

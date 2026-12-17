@@ -1,4 +1,2 @@
-crates/wavical-ipc/src/grants.rs:20:53: replace * with +
-crates/wavical-ipc/src/grants.rs:20:53: replace * with /
-crates/wavical-ipc/src/grants.rs:20:46: replace * with +
-crates/wavical-ipc/src/grants.rs:23:54: replace * with +
+crates/wavical-launcher/src/lib.rs:137:48: replace || with && in validate_updater_layout
+crates/wavical-launcher/src/lib.rs:150:52: replace || with && in validate_updater_layout

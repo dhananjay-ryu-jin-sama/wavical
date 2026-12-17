@@ -1,0 +1,21 @@
+--- crates/wavical-launcher/src/lib.rs
++++ delete ! in verify_version_dir
+@@ -170,17 +170,17 @@
+ 
+ /// Verify a specific version directory (`versions/<version>`) against `package.json`,
+ /// `<appId>-shell.exe` SHA-256, and every asset in `app/wavical-manifest.json`.
+ pub fn verify_version_dir(
+     updater_dir: &Path,
+     version: &str,
+ ) -> Result<(PathBuf, PathBuf, PathBuf, VersionPackageRecord), LauncherError> {
+     let version_dir = resolve_contained_version_dir(updater_dir, version)?;
+-    if !version_dir.is_dir() {
++    if  /* ~ changed by cargo-mutants ~ */version_dir.is_dir() {
+         return Err(LauncherError::IntegrityFailed(format!(
+             "version directory '{version}' does not exist"
+         )));
+     }
+     let canon_ver = fs::canonicalize(&version_dir)?;
+ 
+     let pkg_path = version_dir.join("package.json");
+     if !pkg_path.is_file() {
