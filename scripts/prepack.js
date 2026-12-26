@@ -5,6 +5,7 @@ const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
+const { cleanTargetDir } = require("./clean-target");
 const { syncVersion } = require("./sync-version");
 const { verifyPackageDir } = require("./verify-package");
 
@@ -243,52 +244,57 @@ function prepack({
   const invocations = getPrepackBuildInvocations();
   validatePrepackBuildInvocations(invocations);
 
-  for (const inv of invocations) {
-    console.log(`Building ${inv.label} (commit ${commit}, dirty=${isDirty})...`);
-    runCheckedFn(inv.cmd, inv.args, {
-      cwd: rootDir,
-      env: {
-        ...process.env,
-        WAVICAL_GIT_COMMIT: commit,
-        WAVICAL_GIT_DIRTY: isDirty ? "true" : "false",
-      },
-    });
-  }
-
-  // c. Copy fresh outputs into bin/
-  const binDir = path.join(rootDir, "bin");
-  fs.mkdirSync(binDir, { recursive: true });
-
-  for (const inv of invocations) {
-    const filename = binaryFilename(inv.binBase);
-    const src = path.join(rootDir, inv.srcRelDir, filename);
-    const dst = path.join(binDir, filename);
-    if (!fs.existsSync(src)) {
-      throw new Error(`Expected freshly built release binary missing: ${src}`);
-    }
-    fs.copyFileSync(src, dst);
-    console.log(`Copied ${src} -> ${dst}`);
-  }
-
-  // Optional WP5: sign npm package's own wavical*.exe binaries when WAVICAL_SIGN_NPM=1
-  if (process.env.WAVICAL_SIGN_NPM === "1" && process.platform === "win32") {
-    const wavicalCli = path.join(binDir, binaryFilename("wavical"));
+  try {
     for (const inv of invocations) {
-      const targetExe = path.join(binDir, binaryFilename(inv.binBase));
-      console.log(`Signing ${targetExe}...`);
-      runCheckedFn(wavicalCli, ["sign", targetExe], { cwd: rootDir, env: process.env });
-      runCheckedFn(wavicalCli, ["verify-signature", targetExe], { cwd: rootDir, env: process.env });
+      console.log(`Building ${inv.label} (commit ${commit}, dirty=${isDirty})...`);
+      runCheckedFn(inv.cmd, inv.args, {
+        cwd: rootDir,
+        env: {
+          ...process.env,
+          WAVICAL_GIT_COMMIT: commit,
+          WAVICAL_GIT_DIRTY: isDirty ? "true" : "false",
+        },
+      });
     }
-  }
 
-  // d. Run full package verification against bin/ (A10 report does not exist until after npm pack)
-  verifyPackageFn({
-    packageDir: rootDir,
-    expectedCommit: commit,
-    allowDirty: allowDirty && !strict,
-    writeChecksums: true,
-    skipA10Check: true,
-  });
+    // c. Copy fresh outputs into bin/
+    const binDir = path.join(rootDir, "bin");
+    fs.mkdirSync(binDir, { recursive: true });
+
+    for (const inv of invocations) {
+      const filename = binaryFilename(inv.binBase);
+      const src = path.join(rootDir, inv.srcRelDir, filename);
+      const dst = path.join(binDir, filename);
+      if (!fs.existsSync(src)) {
+        throw new Error(`Expected freshly built release binary missing: ${src}`);
+      }
+      fs.copyFileSync(src, dst);
+      console.log(`Copied ${src} -> ${dst}`);
+    }
+
+    // Optional WP5: sign npm package's own wavical*.exe binaries when WAVICAL_SIGN_NPM=1
+    if (process.env.WAVICAL_SIGN_NPM === "1" && process.platform === "win32") {
+      const wavicalCli = path.join(binDir, binaryFilename("wavical"));
+      for (const inv of invocations) {
+        const targetExe = path.join(binDir, binaryFilename(inv.binBase));
+        console.log(`Signing ${targetExe}...`);
+        runCheckedFn(wavicalCli, ["sign", targetExe], { cwd: rootDir, env: process.env });
+        runCheckedFn(wavicalCli, ["verify-signature", targetExe], { cwd: rootDir, env: process.env });
+      }
+    }
+
+    // d. Run full package verification against bin/ (A10 report does not exist until after npm pack)
+    verifyPackageFn({
+      packageDir: rootDir,
+      expectedCommit: commit,
+      allowDirty: allowDirty && !strict,
+      writeChecksums: true,
+      skipA10Check: true,
+    });
+  } finally {
+    // Remove intermediate Cargo build artifacts once binaries are copied to bin/ and verified
+    cleanTargetDir(rootDir);
+  }
 }
 
 function main() {

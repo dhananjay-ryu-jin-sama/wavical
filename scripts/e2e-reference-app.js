@@ -10,6 +10,7 @@ const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 
+const { cleanTargetDir } = require("./clean-target");
 const { STUB_HOSTS, startMultiOriginTestServer } = require("./reference-app-mock-server");
 
 const ROOT_DIR = path.resolve(__dirname, "..");
@@ -880,6 +881,8 @@ async function runReferenceAppE2E({
     await assertRealNetworkReachable();
   }
 
+  const builtProbeHere = !testProbeBin;
+  const builtDevHooksHere = !online && !testHooksDevShellBin;
   const probeBin = buildTestProbeBinaryIfNeeded(testProbeBin);
   const devHooksBin = online ? null : buildTestHooksDevShellIfNeeded(testHooksDevShellBin);
   const offlineServer = online ? null : await startMultiOriginTestServer();
@@ -1223,6 +1226,12 @@ async function runReferenceAppE2E({
   } finally {
     if (offlineServer) await offlineServer.close();
     fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
+    const tempBuildSubpaths = [];
+    if (builtProbeHere) tempBuildSubpaths.push(path.join("target", "test-probe"));
+    if (builtDevHooksHere) tempBuildSubpaths.push(path.join("target", "dev-shell-test-hooks"));
+    if (tempBuildSubpaths.length > 0) {
+      cleanTargetDir(ROOT_DIR, { subpaths: tempBuildSubpaths });
+    }
   }
 }
 

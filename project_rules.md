@@ -19,6 +19,7 @@ HARD RULES
 11. Do not add dependencies beyond what the plan lists without asking me first and explaining why.
 12. Run the real commands and show me the real output. Never claim something passes unless you ran it. Required at the end of every WP: `cargo build --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`, `cargo fmt --all --check`.
 13. If the plan and reality disagree (an API changed, a step is impossible), STOP and tell me. Do not silently work around it.
+14. Build artifact cleanup: Once any temporary, verification, or test build completes and its output log is captured, ALWAYS delete `target/` (including `target/debug`, `target/release`, `target/dev-shell`, `target/test-probe`, `target/dev-shell-test-hooks`, and `fuzz/target`) via `node scripts/clean-target.js` (or `npm run clean`) and remove temporary test `dist/`/`out/`/`*.tgz` directories so only the output log (and intentional shipped files such as `bin/`) remains on disk. Never leave multi-GB Cargo build artifacts sitting in the repo.
 
 WHEN A WORK PACKAGE IS DONE, reply with:
 - what you built (short)

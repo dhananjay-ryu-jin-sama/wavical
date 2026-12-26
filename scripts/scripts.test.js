@@ -7,6 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { describe, it } = require("node:test");
 
+const { cleanTargetDir } = require("./clean-target");
 const {
   getPrepackBuildInvocations,
   prepack,
@@ -384,6 +385,36 @@ describe("scripts/prepack.js", () => {
       assert.ok(calls[3].args.includes("wavical-launcher"));
       assert.ok(calls[3].args.includes("--locked"));
       assert.ok(!calls[3].args.includes("--features"));
+      assert.equal(
+        fs.existsSync(path.join(tmp, "target")),
+        false,
+        "prepack must delete target/ build artifacts after copying binaries to bin/"
+      );
+      assert.ok(
+        fs.existsSync(
+          path.join(tmp, "bin", process.platform === "win32" ? "wavical-launcher.exe" : "wavical-launcher")
+        ),
+        "shipped binaries in bin/ must be preserved after target/ cleanup"
+      );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("cleanTargetDir removes target/ build files while leaving logs and other files intact", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "wavical-clean-target-"));
+    try {
+      const dummyObj = path.join(tmp, "target", "debug", "deps", "big.rlib");
+      fs.mkdirSync(path.dirname(dummyObj), { recursive: true });
+      fs.writeFileSync(dummyObj, Buffer.alloc(4096, 1));
+      const logFile = path.join(tmp, "test-build.log");
+      fs.writeFileSync(logFile, "test output log\n", "utf8");
+
+      const res = cleanTargetDir(tmp, { keepArtifacts: false, quiet: true });
+      assert.deepEqual(res.removed, ["target"]);
+      assert.ok(res.freedBytes >= 4096);
+      assert.equal(fs.existsSync(path.join(tmp, "target")), false);
+      assert.equal(fs.existsSync(logFile), true);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
