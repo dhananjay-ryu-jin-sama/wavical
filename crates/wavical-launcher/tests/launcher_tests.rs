@@ -196,6 +196,85 @@ fn test_junction_escape_in_versions_refused() {
     );
 }
 
+#[cfg(windows)]
+#[test]
+fn test_junction_at_updater_and_versions_dirs_refused() {
+    use wavical_launcher::validate_updater_layout;
+
+    // 1. Junction at <install_root>\updater pointing outside install_root
+    {
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("install");
+        let outside_updater = dir.path().join("outside-updater");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(outside_updater.join("versions")).unwrap();
+
+        let updater_junction = root.join("updater");
+        let status = std::process::Command::new("cmd")
+            .args([
+                "/c",
+                "mklink",
+                "/J",
+                &updater_junction.to_string_lossy(),
+                &outside_updater.to_string_lossy(),
+            ])
+            .status()
+            .expect("create updater junction");
+        assert!(status.success(), "mklink /J for updater\\ should succeed");
+
+        let err = validate_updater_layout(&root).unwrap_err();
+        assert!(
+            matches!(err, LauncherError::InvalidLayout(_)),
+            "junction at updater\\ escaping install root must be refused, got {err:?}"
+        );
+        let err2 = resolve_and_verify_launch(&root).unwrap_err();
+        assert!(
+            matches!(err2, LauncherError::InvalidLayout(_)),
+            "resolve_and_verify_launch must refuse updater\\ junction escape, got {err2:?}"
+        );
+
+        let _ = fs::remove_dir(&updater_junction);
+    }
+
+    // 2. Junction at <install_root>\updater\versions pointing outside install_root
+    {
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("install");
+        let outside_versions = dir.path().join("outside-versions");
+        fs::create_dir_all(root.join("updater")).unwrap();
+        fs::create_dir_all(&outside_versions).unwrap();
+
+        let versions_junction = root.join("updater").join("versions");
+        let status = std::process::Command::new("cmd")
+            .args([
+                "/c",
+                "mklink",
+                "/J",
+                &versions_junction.to_string_lossy(),
+                &outside_versions.to_string_lossy(),
+            ])
+            .status()
+            .expect("create updater\\versions junction");
+        assert!(
+            status.success(),
+            "mklink /J for updater\\versions\\ should succeed"
+        );
+
+        let err = validate_updater_layout(&root).unwrap_err();
+        assert!(
+            matches!(err, LauncherError::InvalidLayout(_)),
+            "junction at updater\\versions\\ escaping install root must be refused, got {err:?}"
+        );
+        let err2 = resolve_and_verify_launch(&root).unwrap_err();
+        assert!(
+            matches!(err2, LauncherError::InvalidLayout(_)),
+            "resolve_and_verify_launch must refuse updater\\versions\\ junction escape, got {err2:?}"
+        );
+
+        let _ = fs::remove_dir(&versions_junction);
+    }
+}
+
 #[test]
 fn test_tampered_shell_and_asset_refused_and_falls_back_to_previous() {
     let dir = tempdir().unwrap();
@@ -399,30 +478,74 @@ fn test_portable_flag_uses_local_data_dir() {
 }
 
 #[test]
-fn test_installer_upgrade_handoff_preserves_previous_and_updates_current() {
+fn test_installer_upgrade_handoff_preserves_previous_and_supports_rollback() {
     use wavical_launcher::apply_installer_handoff;
 
     let dir = tempdir().unwrap();
-    let root = dir.path();
-    create_valid_version(root, "demo-app", "1.0.0", b"<h1>v1</h1>");
-    create_valid_version(root, "demo-app", "1.0.1", b"<h1>v2</h1>");
+    let root = dir.path().join("install");
+    fs::create_dir_all(&root).unwrap();
+    create_valid_version(&root, "demo-app", "0.9.0", b"<h1>v0.9</h1>");
+    create_valid_version(&root, "demo-app", "1.0.0", b"<h1>v1</h1>");
+    create_valid_version(&root, "demo-app", "1.0.1", b"<h1>v2</h1>");
 
     let updater_dir = root.join("updater");
     fs::write(updater_dir.join("current"), "1.0.0\n").unwrap();
     fs::write(updater_dir.join("previous"), "0.9.0\n").unwrap();
 
-    apply_installer_handoff(root, "1.0.1").expect("installer handoff should succeed");
+    // Upgrade 1.0.0 -> 1.0.1 via installer handoff
+    apply_installer_handoff(&root, "1.0.1").expect("installer handoff should succeed");
     assert_eq!(
         fs::read_to_string(updater_dir.join("current"))
             .unwrap()
             .trim(),
         "1.0.1"
     );
-    // Task 7: don't touch previous until the new one starts
     assert_eq!(
         fs::read_to_string(updater_dir.join("previous"))
             .unwrap()
             .trim(),
-        "0.9.0"
+        "1.0.0",
+        "installer handoff must record old current (1.0.0) in previous before switching"
+    );
+
+    // Start succeeds on 1.0.1, and 1.0.0 remains on disk (while obsolete 0.9.0 is pruned)
+    let local_appdata = dir.path().join("localappdata");
+    let exe_path = root.join("DemoApp.exe");
+    copy_test_exe(&exe_path);
+
+    let (outcome, child) = run_launcher(&root, Some(&exe_path), &[], Some(&local_appdata)).unwrap();
+    if let Some(mut c) = child {
+        let _ = c.wait();
+    }
+    assert!(matches!(
+        outcome,
+        LaunchOutcome::StartedShell {
+            ref version,
+            rolled_back_from: None,
+            ..
+        } if version == "1.0.1"
+    ));
+    assert!(
+        updater_dir.join("versions").join("1.0.0").is_dir(),
+        "previous version 1.0.0 must remain on disk after 1.0.1 starts"
+    );
+    assert!(
+        !updater_dir.join("versions").join("0.9.0").exists(),
+        "older version 0.9.0 should be pruned once 1.0.0 becomes previous"
+    );
+
+    // Rollback to 1.0.0 works if 1.0.1 fails health checks twice (2nd launch fails, 3rd rolls back)
+    let second = resolve_and_verify_launch(&root).unwrap();
+    assert_eq!(second.version, "1.0.1");
+    assert_eq!(second.rolled_back_from, None);
+
+    let third = resolve_and_verify_launch(&root).unwrap();
+    assert_eq!(third.version, "1.0.0");
+    assert_eq!(third.rolled_back_from.as_deref(), Some("1.0.1"));
+    assert_eq!(
+        fs::read_to_string(updater_dir.join("current"))
+            .unwrap()
+            .trim(),
+        "1.0.0"
     );
 }

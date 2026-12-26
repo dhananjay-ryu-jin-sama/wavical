@@ -20,7 +20,7 @@ pub fn is_forbidden_backend_arg(arg: &str) -> bool {
     let lower = arg.to_lowercase();
     let trimmed = lower.trim();
 
-    if trimmed == "--inspect"
+    trimmed == "--inspect"
         || trimmed.starts_with("--inspect=")
         || trimmed == "--inspect-brk"
         || trimmed.starts_with("--inspect-brk=")
@@ -41,11 +41,6 @@ pub fn is_forbidden_backend_arg(arg: &str) -> bool {
         || trimmed.starts_with("--loader=")
         || trimmed == "--experimental-loader"
         || trimmed.starts_with("--experimental-loader=")
-    {
-        return true;
-    }
-
-    false
 }
 
 /// Validate a list of CLI arguments for the backend process.

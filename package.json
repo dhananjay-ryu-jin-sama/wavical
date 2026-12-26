@@ -1,6 +1,6 @@
 {
   "name": "wavical",
-  "version": "1.2.2",
+  "version": "1.3.0",
   "description": "A lightweight, security-first, AI-native desktop app framework built in Rust using OS WebView2, capability-gated IPC, optional sandboxed Node.js backends, and signed auto-updates.",
   "bin": {
     "wavical": "bin/wavical.js",
@@ -11,6 +11,7 @@
     "bin/wavical.exe",
     "bin/wavical-shell.exe",
     "bin/wavical-shell-dev.exe",
+    "bin/wavical-launcher.exe",
     "bin/checksums.txt",
     "README.md",
     "CHANGELOG.md",
@@ -18,7 +19,7 @@
   ],
   "scripts": {
     "test": "cargo test --workspace && node --test scripts/scripts.test.js",
-    "build:release": "cargo build --release --locked -p wavical-cli --bin wavical && cargo build --release --locked -p wavical-shell --bin wavical-shell && cargo build --release --locked -p wavical-shell --bin wavical-shell-dev --features dev-shell --target-dir target/dev-shell",
+    "build:release": "cargo build --release --locked -p wavical-cli --bin wavical && cargo build --release --locked -p wavical-shell --bin wavical-shell && cargo build --release --locked -p wavical-shell --bin wavical-shell-dev --features dev-shell --target-dir target/dev-shell && cargo build --release --locked -p wavical-launcher --bin wavical-launcher",
     "sync:version": "node scripts/sync-version.js",
     "verify:package": "node scripts/verify-package.js",
     "prepack": "node scripts/prepack.js",

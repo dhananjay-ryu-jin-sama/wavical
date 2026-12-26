@@ -167,6 +167,10 @@ pub struct PackageArgs {
     /// Bundle offline WebView2 standalone installer (x64) inside setup.exe
     #[arg(long)]
     pub offline_webview2: bool,
+
+    /// Previous shipped launcher version (if lower than current, bundle launcher inside update/<version>.zip)
+    #[arg(long)]
+    pub previous_launcher_version: Option<u64>,
 }
 
 /// Arguments for `wavical doctor`.

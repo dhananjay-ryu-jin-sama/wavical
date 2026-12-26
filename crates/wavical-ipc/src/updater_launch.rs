@@ -10,6 +10,9 @@ use thiserror::Error;
 use crate::ai::is_reserved_name;
 use crate::update_manifest::UpdateHealthState;
 
+/// Monotonic launcher binary/protocol version shared between `wavical-launcher` and `wavical-cli`.
+pub const CURRENT_LAUNCHER_VERSION: u64 = 1;
+
 /// Record stored at `updater/versions/<version>/package.json` (Phase 5).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -154,16 +157,14 @@ pub fn resolve_contained_version_dir(
     Ok(candidate)
 }
 
-/// Apply an already-verified pending update by atomically switching `previous` and `current`
-/// pointer files while keeping the previous version on disk.
-pub fn apply_pending_update_state(updater_dir: &Path) -> Result<String, LaunchPrepError> {
-    let pending_path = updater_dir.join("pending_update.json");
-    if !pending_path.is_file() {
-        return Err(LaunchPrepError::NoPendingUpdate);
-    }
-    let pending_bytes = fs::read(&pending_path)?;
-    let pending: PendingUpdateRecord = serde_json::from_slice(&pending_bytes)?;
-    let new_dir = resolve_contained_version_dir(updater_dir, &pending.version)?;
+/// Atomically switch `updater/current` to `new_version`, saving the prior valid `current`
+/// version to `updater/previous` (if different) and initializing `health.json` so 2-strike
+/// rollback protects the newly activated version.
+pub fn switch_active_version_state(
+    updater_dir: &Path,
+    new_version: &str,
+) -> Result<(), LaunchPrepError> {
+    let new_dir = resolve_contained_version_dir(updater_dir, new_version)?;
     if !new_dir.is_dir() {
         return Err(LaunchPrepError::NoPendingUpdate);
     }
@@ -173,18 +174,32 @@ pub fn apply_pending_update_state(updater_dir: &Path) -> Result<String, LaunchPr
     if let Ok(prev) = fs::read_to_string(&current_path) {
         let prev_trimmed = prev.trim();
         if !prev_trimmed.is_empty()
-            && prev_trimmed != pending.version
+            && prev_trimmed != new_version
             && validate_safe_version_dir_name(prev_trimmed).is_ok()
         {
             atomic_write_bytes(&previous_path, format!("{prev_trimmed}\n").as_bytes())?;
         }
     }
 
-    atomic_write_bytes(&current_path, format!("{}\n", pending.version).as_bytes())?;
+    atomic_write_bytes(&current_path, format!("{new_version}\n").as_bytes())?;
 
-    let health = UpdateHealthState::new(&pending.version);
+    let health = UpdateHealthState::new(new_version);
     let health_json = serde_json::to_vec_pretty(&health)?;
     atomic_write_bytes(&updater_dir.join("health.json"), &health_json)?;
+
+    Ok(())
+}
+
+/// Apply an already-verified pending update by atomically switching `previous` and `current`
+/// pointer files while keeping the previous version on disk.
+pub fn apply_pending_update_state(updater_dir: &Path) -> Result<String, LaunchPrepError> {
+    let pending_path = updater_dir.join("pending_update.json");
+    if !pending_path.is_file() {
+        return Err(LaunchPrepError::NoPendingUpdate);
+    }
+    let pending_bytes = fs::read(&pending_path)?;
+    let pending: PendingUpdateRecord = serde_json::from_slice(&pending_bytes)?;
+    switch_active_version_state(updater_dir, &pending.version)?;
 
     let _ = fs::remove_file(&pending_path);
 

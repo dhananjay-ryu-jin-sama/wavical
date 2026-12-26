@@ -91,21 +91,32 @@ function getPrepackBuildInvocations() {
       srcRelDir: path.join("target", "dev-shell", "release"),
       binBase: "wavical-shell-dev",
     },
+    {
+      label: "Launcher (wavical-launcher)",
+      cmd: "cargo",
+      args: ["build", "--release", "--locked", "-p", "wavical-launcher", "--bin", "wavical-launcher"],
+      srcRelDir: path.join("target", "release"),
+      binBase: "wavical-launcher",
+    },
   ];
 }
 
 /**
- * Guard verifying that production and dev shells are never built in the same cargo invocation,
- * that production does not enable `dev-shell`, and that dev shell uses `--target-dir target/dev-shell`.
+ * Guard verifying that production shell, dev shell, and launcher are built in separate cargo
+ * invocations, that production shell and launcher do not enable `dev-shell`/test features,
+ * and that dev shell uses `--target-dir target/dev-shell`.
  */
 function validatePrepackBuildInvocations(invocations) {
   let sawProdShell = false;
   let sawDevShell = false;
+  let sawLauncher = false;
 
   for (const inv of invocations) {
     const args = inv.args || [];
     const hasProd = args.some((a, i) => a === "--bin" && args[i + 1] === "wavical-shell");
     const hasDev = args.some((a, i) => a === "--bin" && args[i + 1] === "wavical-shell-dev");
+    const hasLauncher = args.some((a, i) => a === "--bin" && args[i + 1] === "wavical-launcher");
+    const hasAnyFeatures = args.includes("--features");
     const hasDevFeature = args.some(
       (a, i) => a === "--features" && typeof args[i + 1] === "string" && args[i + 1].split(",").includes("dev-shell")
     );
@@ -131,6 +142,11 @@ function validatePrepackBuildInvocations(invocations) {
         "Invalid build plan: wavical-shell and wavical-shell-dev must not be built in one cargo invocation (would unify dev-shell feature)"
       );
     }
+    if (hasLauncher && (hasProd || hasDev)) {
+      throw new Error(
+        "Invalid build plan: wavical-launcher must be built in its own cargo invocation"
+      );
+    }
     if (hasProd) {
       if (hasDevFeature) {
         throw new Error(
@@ -152,11 +168,24 @@ function validatePrepackBuildInvocations(invocations) {
       }
       sawDevShell = true;
     }
+    if (hasLauncher) {
+      if (hasAnyFeatures) {
+        throw new Error(
+          "Invalid build plan: wavical-launcher must be built with default features only"
+        );
+      }
+      if (!args.includes("--release") || !args.includes("--locked")) {
+        throw new Error(
+          "Invalid build plan: wavical-launcher must be built with --release --locked"
+        );
+      }
+      sawLauncher = true;
+    }
   }
 
-  if (!sawProdShell || !sawDevShell) {
+  if (!sawProdShell || !sawDevShell || !sawLauncher) {
     throw new Error(
-      "Invalid build plan: must include separate builds for wavical-shell and wavical-shell-dev"
+      "Invalid build plan: must include separate builds for wavical-shell, wavical-shell-dev, and wavical-launcher"
     );
   }
 }

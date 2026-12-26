@@ -35,22 +35,34 @@ function createFakeExecutable(filePath, nodeScriptSource) {
 function buildFakeBinSet(
   tmp,
   binDir,
-  { cliHelp, prodShellHelp, devShellHelp, prodMarker = "", devMarker = DEV_BINARY_MARKERS[0] }
+  {
+    cliHelp,
+    prodShellHelp,
+    devShellHelp,
+    prodMarker = "",
+    devMarker = DEV_BINARY_MARKERS[0],
+    launcherVersion = "wavical-launcher 1.2.0 (deadbee)",
+    packageHelpExit = 0,
+  }
 ) {
   const cliName = process.platform === "win32" ? "wavical.exe" : "wavical";
   const shellName =
     process.platform === "win32" ? "wavical-shell.exe" : "wavical-shell";
   const devShellName =
     process.platform === "win32" ? "wavical-shell-dev.exe" : "wavical-shell-dev";
+  const launcherName =
+    process.platform === "win32" ? "wavical-launcher.exe" : "wavical-launcher";
 
   const cliPath = path.join(binDir, cliName);
   const shellPath = path.join(binDir, shellName);
   const devShellPath = path.join(binDir, devShellName);
+  const launcherPath = path.join(binDir, launcherName);
 
   if (process.platform === "win32") {
     const fakeCliRs = path.join(tmp, "fake_cli.rs");
     const fakeShellRs = path.join(tmp, "fake_shell.rs");
     const fakeDevShellRs = path.join(tmp, "fake_dev_shell.rs");
+    const fakeLauncherRs = path.join(tmp, "fake_launcher.rs");
 
     fs.writeFileSync(
       fakeCliRs,
@@ -58,6 +70,12 @@ function buildFakeBinSet(
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--version") {
         println!("wavical 1.2.0 (deadbee)");
+    } else if args.len() >= 3 && args[1] == "package" && args[2] == "--help" {
+        if ${packageHelpExit} != 0 {
+            eprintln!("package help error");
+            std::process::exit(${packageHelpExit});
+        }
+        println!("Usage: wavical package [OPTIONS] [DIR]");
     } else {
         println!(${JSON.stringify(cliHelp)});
     }
@@ -96,14 +114,42 @@ function buildFakeBinSet(
 }\n`,
       "utf8"
     );
+    fs.writeFileSync(
+      fakeLauncherRs,
+      `fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--version") {
+        println!(${JSON.stringify(launcherVersion)});
+    }
+}\n`,
+      "utf8"
+    );
+
+    // On Windows, AV scanners may briefly hold a read lock on a freshly executed .exe;
+    // renaming out of the way before rustc writes the new binary avoids transient LNK1104.
+    const nonce = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    for (const p of [cliPath, shellPath, devShellPath, launcherPath]) {
+      if (fs.existsSync(p)) {
+        try {
+          fs.renameSync(p, `${p}.old-${nonce}`);
+        } catch {
+          // ignore if already removed
+        }
+      }
+    }
 
     execFileSync("rustc", [fakeCliRs, "-o", cliPath], { stdio: "pipe" });
     execFileSync("rustc", [fakeShellRs, "-o", shellPath], { stdio: "pipe" });
     execFileSync("rustc", [fakeDevShellRs, "-o", devShellPath], { stdio: "pipe" });
+    execFileSync("rustc", [fakeLauncherRs, "-o", launcherPath], { stdio: "pipe" });
   } else {
     createFakeExecutable(
       cliPath,
       `if (process.argv.includes('--version')) console.log('wavical 1.2.0 (deadbee)');
+else if (process.argv[2] === 'package' && process.argv[3] === '--help') {
+  if (${packageHelpExit} !== 0) process.exit(${packageHelpExit});
+  console.log('Usage: wavical package [OPTIONS] [DIR]');
+}
 else console.log(${JSON.stringify(cliHelp)});`
     );
     createFakeExecutable(
@@ -118,9 +164,13 @@ else console.log(${JSON.stringify(prodShellHelp)});`
 if (process.argv.includes('--version')) console.log('wavical-shell-dev 1.2.0 (deadbee)');
 else console.log(${JSON.stringify(devShellHelp)});`
     );
+    createFakeExecutable(
+      launcherPath,
+      `if (process.argv.includes('--version')) console.log(${JSON.stringify(launcherVersion)});`
+    );
   }
 
-  return { cliPath, shellPath, devShellPath };
+  return { cliPath, shellPath, devShellPath, launcherPath };
 }
 
 function setupTempPkgDir(tmp, { includeLicense = true } = {}) {
@@ -214,20 +264,25 @@ edition = "2024"
 });
 
 describe("scripts/prepack.js", () => {
-  it("builds production and dev shells in separate cargo runs with separate target dirs", () => {
+  it("builds production shell, dev shell, and launcher in separate cargo runs with separate target dirs", () => {
     const plan = getPrepackBuildInvocations();
     validatePrepackBuildInvocations(plan);
 
     const prod = plan.find((p) => p.binBase === "wavical-shell");
     const dev = plan.find((p) => p.binBase === "wavical-shell-dev");
+    const launcher = plan.find((p) => p.binBase === "wavical-launcher");
     assert.ok(prod);
     assert.ok(dev);
+    assert.ok(launcher);
     assert.ok(!prod.args.includes("dev-shell"));
     assert.ok(!prod.args.includes("wavical-shell-dev"));
     assert.ok(dev.args.includes("--features"));
     assert.ok(dev.args.includes("dev-shell"));
     assert.ok(dev.args.includes("--target-dir"));
     assert.ok(dev.args.includes("target/dev-shell"));
+    assert.ok(launcher.args.includes("--release"));
+    assert.ok(launcher.args.includes("--locked"));
+    assert.ok(!launcher.args.includes("--features"));
   });
 
   it("rejects any build plan that combines wavical-shell and wavical-shell-dev in one cargo invocation", () => {
@@ -321,11 +376,14 @@ describe("scripts/prepack.js", () => {
         verifyPackageFn: () => ({}),
       });
 
-      assert.equal(calls.length, 3);
+      assert.equal(calls.length, 4);
       assert.ok(calls[1].args.includes("wavical-shell"));
       assert.ok(!calls[1].args.includes("wavical-shell-dev"));
       assert.ok(calls[2].args.includes("wavical-shell-dev"));
       assert.ok(calls[2].args.includes("target/dev-shell"));
+      assert.ok(calls[3].args.includes("wavical-launcher"));
+      assert.ok(calls[3].args.includes("--locked"));
+      assert.ok(!calls[3].args.includes("--features"));
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
@@ -364,7 +422,7 @@ describe("scripts/verify-package.js", () => {
     try {
       const binDir = setupTempPkgDir(tmp);
       const validCliHelp =
-        "Usage: wavical <COMMAND>\n\nCommands:\n  init\n  dev\n  dev-safe\n  dev-ultra-safe\n  allowlist\n  vendor\n  build\n  help";
+        "Usage: wavical <COMMAND>\n\nCommands:\n  init\n  dev\n  dev-safe\n  dev-ultra-safe\n  allowlist\n  vendor\n  build\n  package\n  help";
       const validDevHelp =
         "Options:\n  --dev\n  --dev-url <U>\n  --record\n  --network-mode <M>\n  --remote-url <U>\n  --remote-debugging-port <P>";
 
@@ -459,6 +517,43 @@ describe("scripts/verify-package.js", () => {
           }),
         /Missing required binary/
       );
+
+      // 4. Launcher version/commit mismatch & failing `wavical package --help` -> rejected
+      buildFakeBinSet(tmp, binDir, {
+        cliHelp: validCliHelp,
+        prodShellHelp: "Options:\n  --network-mode <M>\n  --remote-url <U>",
+        devShellHelp: validDevHelp,
+        launcherVersion: "wavical-launcher 1.2.0 (0000000)",
+      });
+      assert.throws(
+        () =>
+          verifyPackageDir({
+            packageDir: tmp,
+            expectedCommit: "deadbee",
+            writeChecksums: false,
+            skipPreviousCheck: true,
+            skipDocsCheck: true,
+          }),
+        /does not contain expected git commit/
+      );
+
+      buildFakeBinSet(tmp, binDir, {
+        cliHelp: validCliHelp,
+        prodShellHelp: "Options:\n  --network-mode <M>\n  --remote-url <U>",
+        devShellHelp: validDevHelp,
+        packageHelpExit: 1,
+      });
+      assert.throws(
+        () =>
+          verifyPackageDir({
+            packageDir: tmp,
+            expectedCommit: "deadbee",
+            writeChecksums: false,
+            skipPreviousCheck: true,
+            skipDocsCheck: true,
+          }),
+        /package --help failed/
+      );
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
@@ -484,11 +579,18 @@ describe("scripts/verify-package.js", () => {
       "release",
       process.platform === "win32" ? "wavical-shell-dev.exe" : "wavical-shell-dev"
     );
+    const releaseLauncher = path.join(
+      ROOT_DIR,
+      "target",
+      "release",
+      process.platform === "win32" ? "wavical-launcher.exe" : "wavical-launcher"
+    );
 
     if (
       !fs.existsSync(releaseCli) ||
       !fs.existsSync(releaseShell) ||
-      !fs.existsSync(releaseDevShell)
+      !fs.existsSync(releaseDevShell) ||
+      !fs.existsSync(releaseLauncher)
     ) {
       return;
     }
@@ -523,6 +625,10 @@ describe("scripts/verify-package.js", () => {
       fs.copyFileSync(
         releaseDevShell,
         path.join(binDir, path.basename(releaseDevShell))
+      );
+      fs.copyFileSync(
+        releaseLauncher,
+        path.join(binDir, path.basename(releaseLauncher))
       );
 
       const commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
@@ -605,7 +711,7 @@ describe("scripts/verify-package.js", () => {
     try {
       const binDir = setupTempPkgDir(tmp, { includeLicense: false });
       const validCliHelp =
-        "Usage: wavical <COMMAND>\n\nCommands:\n  init\n  dev\n  dev-safe\n  dev-ultra-safe\n  allowlist\n  vendor\n  build\n  help";
+        "Usage: wavical <COMMAND>\n\nCommands:\n  init\n  dev\n  dev-safe\n  dev-ultra-safe\n  allowlist\n  vendor\n  build\n  package\n  help";
       const validProdHelp = "Options:\n  --network-mode <M>\n  --remote-url <U>";
       const validDevHelp =
         "Options:\n  --dev\n  --dev-url <U>\n  --record\n  --network-mode <M>\n  --remote-url <U>\n  --remote-debugging-port <P>";
@@ -692,7 +798,8 @@ describe("scripts/verify-package.js", () => {
         `| File | Size (bytes) | SHA-256 |\n|---|---:|---|\n` +
           `| \`bin/wavical.exe\` | 1 | \`${initialRes.hashes["wavical.exe"] || initialRes.hashes["wavical"]}\` |\n` +
           `| \`bin/wavical-shell.exe\` | 1 | \`${initialRes.hashes["wavical-shell.exe"] || initialRes.hashes["wavical-shell"]}\` |\n` +
-          `| \`bin/wavical-shell-dev.exe\` | 1 | \`${"0".repeat(64)}\` |\n`,
+          `| \`bin/wavical-shell-dev.exe\` | 1 | \`${"0".repeat(64)}\` |\n` +
+          `| \`bin/wavical-launcher.exe\` | 1 | \`${initialRes.hashes["wavical-launcher.exe"] || initialRes.hashes["wavical-launcher"]}\` |\n`,
         "utf8"
       );
 

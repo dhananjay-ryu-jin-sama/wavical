@@ -5,6 +5,12 @@ use std::path::PathBuf;
 use wavical_launcher::{apply_installer_handoff, run_launcher, show_native_launch_error};
 
 fn main() {
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    if raw_args.len() == 1 && (raw_args[0] == "--version" || raw_args[0] == "-V") {
+        println!("wavical-launcher {}", env!("WAVICAL_VERSION_DISPLAY"));
+        std::process::exit(0);
+    }
+
     let exe_path = match std::env::current_exe() {
         Ok(p) => p,
         Err(err) => {
@@ -24,7 +30,6 @@ fn main() {
         std::process::exit(1);
     };
 
-    let raw_args: Vec<String> = std::env::args().skip(1).collect();
     if raw_args.len() == 2 && raw_args[0] == "--install-handoff" {
         match apply_installer_handoff(install_root, &raw_args[1]) {
             Ok(()) => std::process::exit(0),

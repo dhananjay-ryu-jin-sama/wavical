@@ -13,13 +13,14 @@ use thiserror::Error;
 use wavical_config::{app_log_file_path, is_safe_app_id_for_path};
 pub use wavical_ipc::VersionPackageRecord;
 use wavical_ipc::{
-    LaunchPrepError, LaunchTarget, atomic_write_bytes, prepare_launch_state,
-    resolve_contained_version_dir, validate_safe_version_dir_name,
+    CURRENT_LAUNCHER_VERSION, LaunchPrepError, LaunchTarget, atomic_write_bytes,
+    prepare_launch_state, resolve_contained_version_dir, switch_active_version_state,
+    validate_safe_version_dir_name,
 };
 use wavical_protocol::validate_archive_entry_path;
 
 /// Monotonic launcher protocol/binary version for rare launcher self-updates.
-pub const LAUNCHER_VERSION: u64 = 1;
+pub const LAUNCHER_VERSION: u64 = CURRENT_LAUNCHER_VERSION;
 
 /// Subset of `versions/<v>/app/wavical-manifest.json` verified by the launcher.
 #[derive(Debug, Clone, Deserialize)]
@@ -314,7 +315,11 @@ pub fn verify_version_dir(
             )));
         }
         let actual_sha = sha256_file_hex(&canon_asset)?;
-        if !actual_sha.eq_ignore_ascii_case(expected_sha.trim()) {
+        let expected_hex = expected_sha
+            .trim()
+            .strip_prefix("sha256:")
+            .unwrap_or(expected_sha.trim());
+        if !actual_sha.eq_ignore_ascii_case(expected_hex) {
             return Err(LauncherError::IntegrityFailed(format!(
                 "asset SHA-256 mismatch for '{rel_path}' in version '{version}'"
             )));
@@ -605,17 +610,15 @@ pub fn build_shell_command(verified: &VerifiedLaunch, file_args: &[String]) -> C
 }
 
 /// Apply an installer upgrade handoff: validate `new_version`, verify its files, and atomically
-/// update `updater/current` without touching `updater/previous` or user data (WP4 Task 7).
+/// switch `updater/previous` + `updater/current` via the shared `updater_launch` transition
+/// without wiping user data (WP4 Task 7 / A11 fix).
 pub fn apply_installer_handoff(
     install_root: &Path,
     new_version: &str,
 ) -> Result<(), LauncherError> {
     let (updater_dir, _) = validate_updater_layout(install_root)?;
     let _ = verify_version_dir(&updater_dir, new_version)?;
-    atomic_write_bytes(
-        &updater_dir.join("current"),
-        format!("{new_version}\n").as_bytes(),
-    )?;
+    switch_active_version_state(&updater_dir, new_version)?;
     Ok(())
 }
 

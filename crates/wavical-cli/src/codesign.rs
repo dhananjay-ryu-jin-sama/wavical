@@ -230,6 +230,7 @@ if ($sig.TimeStamperCertificate) {
 } | ConvertTo-Json -Compress
 "#;
         let output = Command::new("powershell")
+            .env_remove("PSModulePath")
             .args([
                 "-NoProfile",
                 "-ExecutionPolicy",

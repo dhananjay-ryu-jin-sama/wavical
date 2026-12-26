@@ -16,6 +16,7 @@ const REQUIRED_CLI_COMMANDS = [
   "build",
   "vendor",
   "allowlist",
+  "package",
 ];
 
 const REQUIRED_PROD_SHELL_FLAGS = [
@@ -726,11 +727,13 @@ function verifyPackageDir({
   const cliBinName = binaryFilename("wavical");
   const shellBinName = binaryFilename("wavical-shell");
   const devShellBinName = binaryFilename("wavical-shell-dev");
+  const launcherBinName = binaryFilename("wavical-launcher");
   const cliBin = path.join(binDir, cliBinName);
   const shellBin = path.join(binDir, shellBinName);
   const devShellBin = path.join(binDir, devShellBinName);
+  const launcherBin = path.join(binDir, launcherBinName);
 
-  for (const binPath of [cliBin, shellBin, devShellBin]) {
+  for (const binPath of [cliBin, shellBin, devShellBin, launcherBin]) {
     if (!fs.existsSync(binPath)) {
       throw new Error(`Missing required binary: ${binPath}`);
     }
@@ -751,7 +754,7 @@ function verifyPackageDir({
     skipA10Check,
   });
 
-  // 1. Check --version on all three binaries
+  // 1. Check --version on all four binaries
   const cliVerRes = runCommand(cliBin, ["--version"]);
   if (cliVerRes.status !== 0) {
     throw new Error(
@@ -776,10 +779,19 @@ function verifyPackageDir({
   }
   const devShellVerOut = (devShellVerRes.stdout || "").trim();
 
+  const launcherVerRes = runCommand(launcherBin, ["--version"]);
+  if (launcherVerRes.status !== 0) {
+    throw new Error(
+      `${launcherBinName} --version failed: ${(launcherVerRes.stderr || launcherVerRes.stdout || "").trim()}`
+    );
+  }
+  const launcherVerOut = (launcherVerRes.stdout || "").trim();
+
   for (const [label, out] of [
     [cliBinName, cliVerOut],
     [shellBinName, shellVerOut],
     [devShellBinName, devShellVerOut],
+    [launcherBinName, launcherVerOut],
   ]) {
     if (!out.includes(expectedVersion)) {
       throw new Error(
@@ -796,18 +808,25 @@ function verifyPackageDir({
     }
   }
 
-  // Ensure CLI and both shells report identical version+commit suffixes
+  // Ensure CLI, both shells, and launcher report identical version+commit suffixes
   const cliVerTail = cliVerOut.replace(/^\S+\s+/, "");
   const shellVerTail = shellVerOut.replace(/^\S+\s+/, "");
   const devShellVerTail = devShellVerOut.replace(/^\S+\s+/, "");
-  if (cliVerTail !== shellVerTail || cliVerTail !== devShellVerTail) {
+  const launcherVerTail = launcherVerOut.replace(/^\S+\s+/, "");
+  if (
+    cliVerTail !== shellVerTail ||
+    cliVerTail !== devShellVerTail ||
+    cliVerTail !== launcherVerTail
+  ) {
     throw new Error(
-      `CLI and shell versions differ: "${cliVerOut}" vs "${shellVerOut}" vs "${devShellVerOut}"`
+      `CLI, shell, and launcher versions differ: "${cliVerOut}" vs "${shellVerOut}" vs "${devShellVerOut}" vs "${launcherVerOut}"`
     );
   }
-  console.log(`Version check OK: ${cliVerOut} / ${shellVerOut} / ${devShellVerOut}`);
+  console.log(
+    `Version check OK: ${cliVerOut} / ${shellVerOut} / ${devShellVerOut} / ${launcherVerOut}`
+  );
 
-  // 2. Check wavical.exe --help commands and wrapper execution
+  // 2. Check wavical.exe --help commands, `wavical package --help`, and wrapper execution
   const cliHelpRes = runCommand(cliBin, ["--help"]);
   if (cliHelpRes.status !== 0) {
     throw new Error(`${cliBinName} --help failed`);
@@ -820,6 +839,13 @@ function verifyPackageDir({
         `${cliBinName} --help is missing required command "${requiredCmd}"`
       );
     }
+  }
+
+  const packageHelpRes = runCommand(cliBin, ["package", "--help"]);
+  if (packageHelpRes.status !== 0) {
+    throw new Error(
+      `${cliBinName} package --help failed: ${(packageHelpRes.stderr || packageHelpRes.stdout || "").trim()}`
+    );
   }
 
   const wrapperHelpRes = runCommand(process.execPath, [wrapperJs, "--help"]);
@@ -871,27 +897,33 @@ function verifyPackageDir({
     }
   }
 
-  // 3c. Negative binary string scan on production wavical-shell.exe & shipped wavical-shell-dev.exe
+  // 3c. Negative binary string scan on production wavical-shell.exe, wavical-launcher.exe & shipped wavical-shell-dev.exe
   const prodShellBytes = fs.readFileSync(shellBin);
-  for (const marker of DEV_BINARY_MARKERS) {
-    if (prodShellBytes.includes(Buffer.from(marker, "utf8"))) {
-      throw new Error(
-        `Security error: production ${shellBinName} contains dev command-channel marker "${marker}"`
-      );
+  const launcherBytes = fs.readFileSync(launcherBin);
+  for (const [label, binBytes] of [
+    [shellBinName, prodShellBytes],
+    [launcherBinName, launcherBytes],
+  ]) {
+    for (const marker of DEV_BINARY_MARKERS) {
+      if (binBytes.includes(Buffer.from(marker, "utf8"))) {
+        throw new Error(
+          `Security error: production ${label} contains dev command-channel marker "${marker}"`
+        );
+      }
     }
-  }
-  for (const marker of TEST_PROBE_BINARY_MARKERS) {
-    if (prodShellBytes.includes(Buffer.from(marker, "utf8"))) {
-      throw new Error(
-        `Security error: production ${shellBinName} contains test-probe marker "${marker}"`
-      );
+    for (const marker of TEST_PROBE_BINARY_MARKERS) {
+      if (binBytes.includes(Buffer.from(marker, "utf8"))) {
+        throw new Error(
+          `Security error: production ${label} contains test-probe marker "${marker}"`
+        );
+      }
     }
-  }
-  for (const marker of TEST_HOOKS_BINARY_MARKERS) {
-    if (prodShellBytes.includes(Buffer.from(marker, "utf8"))) {
-      throw new Error(
-        `Security error: production ${shellBinName} contains test-hooks marker "${marker}"`
-      );
+    for (const marker of TEST_HOOKS_BINARY_MARKERS) {
+      if (binBytes.includes(Buffer.from(marker, "utf8"))) {
+        throw new Error(
+          `Security error: production ${label} contains test-hooks marker "${marker}"`
+        );
+      }
     }
   }
   if (!skipDevMarkerCheck) {
@@ -928,7 +960,7 @@ function verifyPackageDir({
   }
 
   // 5. Write or verify bin/checksums.txt
-  const binaryNames = [cliBinName, shellBinName, devShellBinName];
+  const binaryNames = [cliBinName, shellBinName, devShellBinName, launcherBinName];
   const hashes = writeOrVerifyChecksums({
     binDir,
     binaryNames,
@@ -966,6 +998,7 @@ function verifyPackageDir({
     cliVersion: cliVerOut,
     shellVersion: shellVerOut,
     devShellVersion: devShellVerOut,
+    launcherVersion: launcherVerOut,
     hashes,
   };
 }

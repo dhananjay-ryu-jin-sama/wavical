@@ -6,7 +6,7 @@ use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 
 use wavical_config::{is_safe_app_id_for_path, validate_config};
-use wavical_ipc::{VersionPackageRecord, validate_safe_version_dir_name};
+use wavical_ipc::{CURRENT_LAUNCHER_VERSION, VersionPackageRecord, validate_safe_version_dir_name};
 use wavical_protocol::validate_archive_entry_path;
 use zip::CompressionMethod;
 use zip::write::{SimpleFileOptions, ZipWriter};
@@ -101,13 +101,34 @@ pub fn ensure_production_shell_binary(bin_path: &Path) -> Result<String, CliErro
     Ok(hash)
 }
 
-/// Locate the `wavical-launcher` executable (env override, next to CLI, or `target/`).
+/// Locate the `wavical-launcher` executable: looks next to `wavical.exe` first (unless
+/// `WAVICAL_LAUNCHER_BIN` is explicitly set), then falls back to `target/` directories.
 pub fn find_wavical_launcher() -> Result<PathBuf, CliError> {
-    if let Ok(env_bin) = std::env::var("WAVICAL_LAUNCHER_BIN") {
-        let p = PathBuf::from(env_bin);
+    let env_override = std::env::var("WAVICAL_LAUNCHER_BIN")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .map(PathBuf::from);
+    let current_exe = std::env::current_exe().ok();
+    find_wavical_launcher_with_exe(current_exe.as_deref(), env_override.as_deref())
+}
+
+/// Testable resolver for `wavical-launcher`: checks sibling next to `current_exe` first
+/// (after an explicit `WAVICAL_LAUNCHER_BIN` override), before searching `target/`.
+pub fn find_wavical_launcher_with_exe(
+    current_exe: Option<&Path>,
+    env_override: Option<&Path>,
+) -> Result<PathBuf, CliError> {
+    if let Some(p) = env_override {
         if p.is_file() {
-            return Ok(p);
+            return Ok(p.to_path_buf());
         }
+        return Err(CliError::IoError(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!(
+                "WAVICAL_LAUNCHER_BIN points to '{}', which does not exist",
+                p.display()
+            ),
+        )));
     }
 
     let exe_name = if cfg!(windows) {
@@ -116,8 +137,8 @@ pub fn find_wavical_launcher() -> Result<PathBuf, CliError> {
         "wavical-launcher"
     };
 
-    if let Ok(current_exe) = std::env::current_exe()
-        && let Some(parent) = current_exe.parent()
+    if let Some(cur) = current_exe
+        && let Some(parent) = cur.parent()
     {
         let candidate = parent.join(exe_name);
         if candidate.is_file() {
@@ -147,7 +168,9 @@ pub fn find_wavical_launcher() -> Result<PathBuf, CliError> {
 
     Err(CliError::IoError(std::io::Error::new(
         std::io::ErrorKind::NotFound,
-        format!("'{exe_name}' not found; build wavical-launcher or set WAVICAL_LAUNCHER_BIN"),
+        format!(
+            "'{exe_name}' not found next to wavical executable; reinstall wavical or build wavical-launcher"
+        ),
     )))
 }
 
@@ -156,6 +179,7 @@ fn copy_dir_safely(
     src_cur: &Path,
     dst_cur: &Path,
     reject_shell_bins: bool,
+    enforce_build_exclusions: Option<&[String]>,
 ) -> Result<u64, CliError> {
     let canon_src_root = fs::canonicalize(src_root)?;
     fs::create_dir_all(dst_cur)?;
@@ -182,6 +206,26 @@ fn copy_dir_safely(
             )));
         }
 
+        if let Some(extra_ignore) = enforce_build_exclusions {
+            let rel_path = path.strip_prefix(src_root).unwrap_or(&path);
+            let rel_key = rel_path
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/");
+            if crate::backend_build::is_excluded_build_entry(
+                &name_str,
+                &rel_key,
+                meta.is_dir(),
+                false,
+                extra_ignore,
+            ) {
+                return Err(CliError::SecurityError(format!(
+                    "refusing to package excluded file or directory inside dist/: '{rel_key}' (.env*, *.map, VCS/test/OS metadata, and .wavicalignore entries are forbidden in dist/; remove it or re-run wavical build*)"
+                )));
+            }
+        }
+
         let target = dst_cur.join(&name);
         if meta.is_dir() {
             total_bytes = total_bytes.saturating_add(copy_dir_safely(
@@ -189,6 +233,7 @@ fn copy_dir_safely(
                 &path,
                 &target,
                 reject_shell_bins,
+                enforce_build_exclusions,
             )?);
         } else if meta.is_file() {
             let canon_file = fs::canonicalize(&path)?;
@@ -204,6 +249,23 @@ fn copy_dir_safely(
     }
 
     Ok(total_bytes)
+}
+
+/// Detect the previously packaged launcher version from an existing `out/staging` tree, if any.
+fn read_previous_staged_launcher_version(staging_dir: &Path) -> Option<u64> {
+    let updater_dir = staging_dir.join("updater");
+    let current = fs::read_to_string(updater_dir.join("current")).ok()?;
+    let trimmed = current.trim();
+    if trimmed.is_empty() || validate_safe_version_dir_name(trimmed).is_err() {
+        return None;
+    }
+    let pkg_path = updater_dir
+        .join("versions")
+        .join(trimmed)
+        .join("package.json");
+    let raw = fs::read(pkg_path).ok()?;
+    let rec: VersionPackageRecord = serde_json::from_slice(&raw).ok()?;
+    rec.launcher_version
 }
 
 fn add_dir_to_zip<W: Write + std::io::Seek>(
@@ -257,7 +319,7 @@ fn add_dir_to_zip<W: Write + std::io::Seek>(
 
 /// Package a built Wavical app (`dist/` + production shell + launcher) into `out/`.
 pub fn run_package(args: &PackageArgs) -> Result<PackageOutputs, CliError> {
-    run_package_with_bins(args, None, None)
+    run_package_with_options(args, None, None, CURRENT_LAUNCHER_VERSION)
 }
 
 /// Package a built Wavical app using explicit shell/launcher binary overrides (for testing).
@@ -265,6 +327,22 @@ pub fn run_package_with_bins(
     args: &PackageArgs,
     shell_bin_override: Option<&Path>,
     launcher_bin_override: Option<&Path>,
+) -> Result<PackageOutputs, CliError> {
+    run_package_with_options(
+        args,
+        shell_bin_override,
+        launcher_bin_override,
+        CURRENT_LAUNCHER_VERSION,
+    )
+}
+
+/// Package a built Wavical app with explicit binary overrides and launcher version (for testing
+/// launcher-version bumps in update payloads).
+pub fn run_package_with_options(
+    args: &PackageArgs,
+    shell_bin_override: Option<&Path>,
+    launcher_bin_override: Option<&Path>,
+    current_launcher_version: u64,
 ) -> Result<PackageOutputs, CliError> {
     let project_root = if args.dir == Path::new(".") {
         std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
@@ -340,6 +418,12 @@ pub fn run_package_with_bins(
 
     let out_dir = project_root.join("out");
     let staging_dir = out_dir.join("staging");
+    let previous_launcher_version = args
+        .previous_launcher_version
+        .or_else(|| read_previous_staged_launcher_version(&staging_dir))
+        .unwrap_or(current_launcher_version);
+    let launcher_changed = current_launcher_version > previous_launcher_version;
+
     if staging_dir.exists() {
         fs::remove_dir_all(&staging_dir)?;
     }
@@ -386,9 +470,15 @@ pub fn run_package_with_bins(
         .saturating_add(fs::metadata(&staged_launcher)?.len())
         .saturating_add(fs::metadata(&staged_shell)?.len());
 
-    // 3. Copy dist/ -> out/staging/updater/versions/<v>/app/
-    total_staged_bytes =
-        total_staged_bytes.saturating_add(copy_dir_safely(&dist_dir, &dist_dir, &app_dir, true)?);
+    // 3. Copy dist/ -> out/staging/updater/versions/<v>/app/ (re-enforcing build exclusions)
+    let extra_ignore = crate::backend_build::load_wavicalignore(&project_root)?;
+    total_staged_bytes = total_staged_bytes.saturating_add(copy_dir_safely(
+        &dist_dir,
+        &dist_dir,
+        &app_dir,
+        true,
+        Some(&extra_ignore),
+    )?);
 
     // 4. Optional --bundle-runtime
     if args.bundle_runtime {
@@ -414,10 +504,22 @@ pub fn run_package_with_bins(
             &rt_dir,
             &version_dir.join("runtime"),
             false,
+            None,
         )?);
     }
 
-    // 5. Write versions/<v>/package.json and updater/current
+    // 5. Write versions/<v>/package.json and updater/current.
+    // Only include the launcher binary and launcherExe/launcherSha256 when launcher_version bumped.
+    let (launcher_exe_field, launcher_sha256_field) = if launcher_changed {
+        let launcher_sha = sha256::sha256_digest(&fs::read(&staged_launcher)?);
+        let update_launcher_dst = version_dir.join(&launcher_name);
+        let copied = fs::copy(&staged_launcher, &update_launcher_dst)?;
+        total_staged_bytes = total_staged_bytes.saturating_add(copied);
+        (Some(launcher_name.clone()), Some(launcher_sha))
+    } else {
+        (None, None)
+    };
+
     let portable_mode = config
         .updater
         .as_ref()
@@ -437,9 +539,9 @@ pub fn run_package_with_bins(
         window_height: Some(config.window_height()),
         persist_state: config.window.as_ref().and_then(|w| w.persist_state),
         single_instance: config.single_instance,
-        launcher_version: Some(1),
-        launcher_exe: None,
-        launcher_sha256: None,
+        launcher_version: Some(current_launcher_version),
+        launcher_exe: launcher_exe_field,
+        launcher_sha256: launcher_sha256_field,
         portable_updater: Some(portable_mode),
     };
     let pkg_bytes = serde_json::to_vec_pretty(&pkg_record)?;

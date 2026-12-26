@@ -302,6 +302,7 @@ fn test_updater_happy_path_key_rotation_ipc_and_marker_key_isolation() {
             channel: "stable".to_string(),
             check_interval_hours: 24,
             auto_download: true,
+            portable: Default::default(),
         }),
         installed_version: Some("1.0.0".to_string()),
         updater_dir: Some(dir.clone()),

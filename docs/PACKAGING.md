@@ -65,7 +65,7 @@ Per-user installs land in `%LOCALAPPDATA%\Programs\<appId>\` (paths over **200 c
 ## 4. WebView2 Runtime
 
 - Installer checks the standard WebView2 registry keys (`{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}` in HKLM WOW6432Node, HKLM, and HKCU).
-- **Online installer:** If missing, prompts the user before downloading Microsoft's Evergreen Bootstrapper (`https://go.microsoft.com/fwlink/p/?LinkId=2124703`) and verifies its Authenticode signature (`Valid`, `Microsoft Corporation`) before running it.
+- **Online installer:** If missing, prompts the user before downloading Microsoft's Evergreen Bootstrapper (`https://go.microsoft.com/fwlink/p/?LinkId=2124703`) over TLS 1.2+ and verifies its Authenticode signature before execution: `Get-AuthenticodeSignature` must return `Status -eq 'Valid'` with a non-null `SignerCertificate`, and parsing `SignerCertificate.SubjectName.Format($true)` into individual X.500 RDN lines must yield **exactly one** `CN=` entry equal (case-sensitively, `-ceq`) to `CN=Microsoft Corporation` (no substring match on the raw Subject string).
 - **Offline installer (`--offline-webview2`):** Embeds Microsoft's Evergreen Standalone x64 installer and prompts before running it (or requires `/INSTALL_WEBVIEW2=1` in silent mode).
 
 ---

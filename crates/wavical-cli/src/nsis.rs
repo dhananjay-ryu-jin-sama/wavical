@@ -13,6 +13,12 @@ use crate::CliError;
 pub const INSTALLER_MAX_PATH_LEN: usize = 200;
 
 /// Official Microsoft WebView2 Evergreen Bootstrapper fwlink URL (WP1).
+///
+/// After downloading over TLS 1.2+, the installer verifies the bootstrapper's Authenticode
+/// signature via `Get-AuthenticodeSignature`: `Status` must equal `'Valid'` AND the signer
+/// certificate's X.500 Subject (`SubjectName.Format($true)`) must contain exactly one `CN=`
+/// RDN whose value equals `'CN=Microsoft Corporation'` (case-sensitive exact match, never a
+/// substring match on the raw Subject string).
 pub const WEBVIEW2_BOOTSTRAPPER_URL: &str = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
 
 /// Official Microsoft WebView2 Evergreen Standalone x64 fwlink URL (WP1).
@@ -191,7 +197,8 @@ pub fn generate_nsis_script(params: &NsisScriptParams) -> Result<String, CliErro
       Abort "WebView2 Runtime installation declined."
     wv2_run_online:
       InitPluginsDir
-      nsExec::ExecToStack 'powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference=''SilentlyContinue''; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -UseBasicParsing -Uri ''{WEBVIEW2_BOOTSTRAPPER_URL}'' -OutFile ''$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe''; $sig = Get-AuthenticodeSignature ''$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe''; if ($sig.Status -ne ''Valid'' -or $sig.SignerCertificate.Subject -notmatch ''Microsoft Corporation'') {{ exit 99 }}"'
+      ; Verify Authenticode Status == 'Valid' and exact single Subject CN == 'Microsoft Corporation'
+      nsExec::ExecToStack `powershell -NoProfile -ExecutionPolicy Bypass -Command "$$ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -UseBasicParsing -Uri '{WEBVIEW2_BOOTSTRAPPER_URL}' -OutFile '$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe'; $$sig = Get-AuthenticodeSignature '$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe'; if ($$sig.Status -ne 'Valid' -or $$null -eq $$sig.SignerCertificate) {{ exit 99 }}; $$cns = @($$sig.SignerCertificate.SubjectName.Format($$true) -split '\r?\n' | ForEach-Object {{ $$_.Trim() }} | Where-Object {{ $$_ -clike 'CN=*' }}); if ($$cns.Count -ne 1 -or $$cns[0] -cne 'CN=Microsoft Corporation') {{ exit 99 }}"`
       Pop $1
       IntCmp $1 0 wv2_exec_online
         Abort "Failed to download or verify Microsoft WebView2 bootstrapper (code $1)."
