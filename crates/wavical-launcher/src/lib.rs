@@ -1,16 +1,15 @@
 #![forbid(unsafe_code)]
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::Instant;
 
-use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use thiserror::Error;
-use wavical_config::{app_log_file_path, is_safe_app_id_for_path};
+use wavical_config::{app_log_file_path, is_safe_app_id_for_path, parse_wavical_manifest};
 pub use wavical_ipc::VersionPackageRecord;
 use wavical_ipc::{
     CURRENT_LAUNCHER_VERSION, LaunchPrepError, LaunchTarget, atomic_write_bytes,
@@ -21,20 +20,6 @@ use wavical_protocol::validate_archive_entry_path;
 
 /// Monotonic launcher protocol/binary version for rare launcher self-updates.
 pub const LAUNCHER_VERSION: u64 = CURRENT_LAUNCHER_VERSION;
-
-/// Subset of `versions/<v>/app/wavical-manifest.json` verified by the launcher.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct AppManifestSubset {
-    app_id: String,
-    #[allow(dead_code)]
-    version: String,
-    mode: String,
-    #[serde(default)]
-    allowlist_sha256: Option<String>,
-    #[serde(default)]
-    assets: BTreeMap<String, String>,
-}
 
 /// Verified version ready to spawn.
 #[derive(Debug, Clone)]
@@ -258,7 +243,7 @@ pub fn verify_version_dir(
         ));
     }
     let manifest_raw = fs::read(&manifest_path)?;
-    let manifest: AppManifestSubset = serde_json::from_slice(&manifest_raw).map_err(|e| {
+    let manifest = parse_wavical_manifest(&manifest_raw).map_err(|e| {
         LauncherError::IntegrityFailed(format!("invalid wavical-manifest.json: {e}"))
     })?;
 
@@ -267,13 +252,13 @@ pub fn verify_version_dir(
             "wavical-manifest.json appId does not match package.json".to_string(),
         ));
     }
-    if manifest.mode != pkg.mode {
+    if manifest.mode.as_deref() != Some(pkg.mode.as_str()) {
         return Err(LauncherError::IntegrityFailed(
             "wavical-manifest.json mode does not match package.json".to_string(),
         ));
     }
 
-    if manifest.mode == "safe"
+    if manifest.mode.as_deref() == Some("safe")
         && let Some(ref expected_allowlist_sha) = manifest.allowlist_sha256
     {
         let allowlist_path = app_dir.join("wavical.allowlist.json");
@@ -576,30 +561,15 @@ pub fn show_native_launch_error(title: &str, message: &str) {
     }
 }
 
-/// Build the `Command` to launch `versions/<v>/<appId>-shell.exe` with verified settings.
+/// Build the `Command` to launch `versions/<v>/<appId>-shell.exe`.
+///
+/// Packaged apps load all runtime settings (window, capabilities, backend, AI,
+/// updater, shortcuts, dialog filters, tray icon, remoteUrl, externalLinks, AUMID)
+/// strictly from `versions/<v>/app/wavical-manifest.json`. The launcher passes
+/// only `--asset-root` and validated file-association arguments.
 pub fn build_shell_command(verified: &VerifiedLaunch, file_args: &[String]) -> Command {
     let mut cmd = Command::new(&verified.shell_path);
-    cmd.arg("--app-id").arg(&verified.package.app_id);
     cmd.arg("--asset-root").arg(&verified.app_dir);
-
-    if let Some(ref title) = verified.package.window_title {
-        cmd.arg("--window-title").arg(title);
-    }
-    if let Some(width) = verified.package.window_width {
-        cmd.arg("--window-width").arg(width.to_string());
-    }
-    if let Some(height) = verified.package.window_height {
-        cmd.arg("--window-height").arg(height.to_string());
-    }
-    if let Some(persist) = verified.package.persist_state {
-        cmd.arg("--persist-state").arg(persist.to_string());
-    }
-    if let Some(single) = verified.package.single_instance {
-        cmd.arg("--single-instance").arg(single.to_string());
-    }
-    if let Some(ref aumid) = verified.package.app_user_model_id {
-        cmd.arg("--app-user-model-id").arg(aumid);
-    }
 
     if !file_args.is_empty() {
         cmd.arg("--");

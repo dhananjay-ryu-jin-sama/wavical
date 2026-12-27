@@ -1,80 +1,80 @@
 #![forbid(unsafe_code)]
 
 use clap::Parser;
-use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, RwLock};
-use wavical_shell::{WindowConfig, get_asset_root, run_with_config};
+#[cfg(feature = "test-hooks")]
+use wavical_shell::TEST_HOOKS_BINARY_MARKER;
+use wavical_shell::{get_asset_root, load_packaged_window_config, run_with_config};
 
 #[derive(Parser, Debug)]
 #[command(
     name = "wavical-shell",
-    about = "Wavical Phase 0/1 Native Application Shell",
+    about = "Wavical Production Application Shell",
     version = env!("WAVICAL_VERSION_DISPLAY")
 )]
 pub struct ShellCli {
-    /// Unique application identifier
-    #[arg(long, env = "WAVICAL_APP_ID", default_value = "main")]
-    pub app_id: String,
-
-    /// Application window title
-    #[arg(long, env = "WAVICAL_WINDOW_TITLE")]
-    pub window_title: Option<String>,
-
-    /// Initial window width in pixels
-    #[arg(long, env = "WAVICAL_WINDOW_WIDTH", default_value = "1200")]
-    pub window_width: u32,
-
-    /// Initial window height in pixels
-    #[arg(long, env = "WAVICAL_WINDOW_HEIGHT", default_value = "800")]
-    pub window_height: u32,
-
-    /// Capabilities grant list (JSON array/object or comma-separated list)
-    #[arg(long, env = "WAVICAL_CAPABILITIES")]
-    pub capabilities: Option<String>,
-
-    /// Root directory containing web application assets
-    #[arg(long, env = "WAVICAL_ASSET_ROOT")]
+    /// Root directory containing web application assets and `wavical-manifest.json`.
+    #[arg(long)]
     pub asset_root: Option<PathBuf>,
 
-    /// Persist window size, position, and maximized state across sessions
-    #[arg(long, env = "WAVICAL_PERSIST_STATE")]
+    /// Ignored in packaged apps (read strictly from wavical-manifest.json).
+    #[arg(long)]
+    pub app_id: Option<String>,
+
+    /// Ignored in packaged apps (read strictly from wavical-manifest.json).
+    #[arg(long)]
+    pub window_title: Option<String>,
+
+    /// Ignored in packaged apps (read strictly from wavical-manifest.json).
+    #[arg(long)]
+    pub window_width: Option<u32>,
+
+    /// Ignored in packaged apps (read strictly from wavical-manifest.json).
+    #[arg(long)]
+    pub window_height: Option<u32>,
+
+    /// Ignored in packaged apps (capabilities come strictly from wavical-manifest.json).
+    #[arg(long)]
+    pub capabilities: Option<String>,
+
+    /// Ignored in packaged apps (read strictly from wavical-manifest.json).
+    #[arg(long)]
     pub persist_state: Option<bool>,
 
-    /// Enforce single-instance application lock
-    #[arg(long, env = "WAVICAL_SINGLE_INSTANCE")]
+    /// Ignored in packaged apps (read strictly from wavical-manifest.json).
+    #[arg(long)]
     pub single_instance: Option<bool>,
 
-    /// Relative path inside src/ to tray icon file (WP7)
-    #[arg(long, env = "WAVICAL_TRAY_ICON")]
+    /// Ignored in packaged apps (read strictly from wavical-manifest.json).
+    #[arg(long)]
     pub tray_icon: Option<String>,
 
-    /// Initial global shortcuts list (JSON array or comma-separated list) (WP8)
-    #[arg(long, env = "WAVICAL_SHORTCUTS")]
+    /// Ignored in packaged apps (read strictly from wavical-manifest.json).
+    #[arg(long)]
     pub shortcuts: Option<String>,
 
-    /// Dialog filter mappings (JSON object) (WP4)
-    #[arg(long, env = "WAVICAL_DIALOG_FILTERS")]
+    /// Ignored in packaged apps (read strictly from wavical-manifest.json).
+    #[arg(long)]
     pub dialog_filters: Option<String>,
 
-    /// Optional serialized BackendConfig JSON string (Phase 4 WP5)
-    #[arg(long, env = "WAVICAL_BACKEND_CONFIG")]
+    /// Ignored in packaged apps (read strictly from wavical-manifest.json).
+    #[arg(long)]
     pub backend_config: Option<String>,
 
-    /// Optional project root directory (Phase 4 WP5)
-    #[arg(long, env = "WAVICAL_PROJECT_ROOT")]
+    /// Ignored in packaged apps (read strictly from wavical-manifest.json).
+    #[arg(long)]
     pub project_root: Option<PathBuf>,
 
     /// Network mode override (ignored for built apps; read strictly from manifest).
     #[arg(long)]
     pub network_mode: Option<String>,
 
-    /// Remote UI URL from window.remoteUrl (built apps use manifest).
+    /// Remote UI URL from window.remoteUrl (ignored for built apps; read strictly from manifest).
     #[arg(long)]
     pub remote_url: Option<String>,
 
-    /// Windows AppUserModelID for taskbar grouping and notifications (Phase 5).
-    #[arg(long, env = "WAVICAL_APP_USER_MODEL_ID")]
+    /// Ignored in packaged apps (read strictly from wavical-manifest.json).
+    #[arg(long)]
     pub app_user_model_id: Option<String>,
 
     /// Positional file paths passed through file-association launches.
@@ -84,31 +84,26 @@ pub struct ShellCli {
 
 fn main() {
     let args = ShellCli::parse();
-
-    #[cfg(windows)]
-    if let Some(ref aumid) = args.app_user_model_id {
-        let _ = winsafe::SetCurrentProcessExplicitAppUserModelID(aumid);
-    }
-
     let asset_root = args.asset_root.unwrap_or_else(get_asset_root);
-    let effective_app_id = if args.app_id != "main" || std::env::var_os("WAVICAL_APP_ID").is_some()
-    {
-        args.app_id.clone()
-    } else {
-        wavical_shell::net_policy::resolve_manifest_app_id(
-            &asset_root,
-            args.project_root.as_deref(),
-        )
-        .unwrap_or_else(|| args.app_id.clone())
-    };
+
+    // Packaged apps load ALL settings strictly from `<asset_root>/wavical-manifest.json`
+    // via ONE strict parser (`wavical_config::parse_wavical_manifest`) and the shared
+    // `build_window_config` function. CLI flags and `WAVICAL_*` environment variables
+    // are intentionally ignored and cannot add capabilities or loosen any policy.
+    let effective_app_id = wavical_shell::net_policy::resolve_manifest_app_id(&asset_root, None)
+        .unwrap_or_else(|| "main".to_string());
 
     let _ = wavical_shell::init_production_file_logging(&effective_app_id);
 
-    if let Err(reason) = wavical_shell::net_policy::verify_safe_mode_startup_integrity(
-        &asset_root,
-        args.project_root.as_deref(),
-        false,
-    ) {
+    #[cfg(feature = "test-hooks")]
+    tracing::info!(
+        test_hooks_marker = TEST_HOOKS_BINARY_MARKER,
+        "Test hooks feature enabled in wavical-shell (never shipped in production)"
+    );
+
+    if let Err(reason) =
+        wavical_shell::net_policy::verify_safe_mode_startup_integrity(&asset_root, None, false)
+    {
         tracing::error!(
             target: "wavical.security",
             security_event = "allowlist_integrity_refused",
@@ -121,129 +116,22 @@ fn main() {
         std::process::exit(1);
     }
 
-    let mut capabilities = wavical_ipc::Capabilities::new();
-    let mut granted_caps = Vec::new();
-    if let Some(ref caps_raw) = args.capabilities {
-        let trimmed = caps_raw.trim();
-        if trimmed.starts_with('[') {
-            if let Ok(list) = serde_json::from_str::<Vec<String>>(trimmed) {
-                for cap in list {
-                    granted_caps.push(cap.clone());
-                    capabilities.grant(cap);
-                }
-            }
-        } else if trimmed.starts_with('{') {
-            if let Ok(map) = serde_json::from_str::<HashMap<String, bool>>(trimmed) {
-                for (cap, granted) in map {
-                    if granted {
-                        granted_caps.push(cap.clone());
-                        capabilities.grant(cap);
-                    }
-                }
-            }
-        } else {
-            for cap in trimmed.split(',') {
-                let c = cap.trim();
-                if !c.is_empty() {
-                    granted_caps.push(c.to_string());
-                    capabilities.grant(c);
-                }
-            }
-        }
-    } else {
-        // Phase 0 backward compatibility: grant core.ping for bare execution
-        granted_caps.push("core.ping".to_string());
-        capabilities.grant("core.ping");
+    let config = load_packaged_window_config(&asset_root);
+
+    #[cfg(windows)]
+    if let Some(ref aumid) = config.app_user_model_id {
+        let _ = winsafe::SetCurrentProcessExplicitAppUserModelID(aumid);
     }
 
-    let listen_stdin = false;
-    let dyn_caps = Arc::new(RwLock::new(capabilities.clone()));
-    let title = args
-        .window_title
-        .clone()
-        .unwrap_or_else(|| effective_app_id.clone());
-
-    let initial_shortcuts = if let Some(ref raw) = args.shortcuts {
-        let trimmed = raw.trim();
-        if trimmed.starts_with('[') {
-            serde_json::from_str::<Vec<String>>(trimmed).unwrap_or_default()
-        } else {
-            trimmed
-                .split(',')
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .collect()
+    #[cfg(feature = "test-hooks")]
+    match wavical_shell::maybe_dump_window_config_for_test_hooks(&config) {
+        Ok(true) => std::process::exit(0),
+        Ok(false) => {}
+        Err(err) => {
+            eprintln!("error: {err}");
+            std::process::exit(1);
         }
-    } else {
-        Vec::new()
-    };
-
-    let initial_dialog_filters = if let Some(ref raw) = args.dialog_filters {
-        if let Ok(map) = serde_json::from_str::<HashMap<String, (String, Vec<String>)>>(raw) {
-            map
-        } else if let Ok(map) = serde_json::from_str::<HashMap<String, serde_json::Value>>(raw) {
-            let mut res = HashMap::new();
-            for (k, v) in map {
-                if let (Some(name), Some(exts)) = (
-                    v.get("name").and_then(|n| n.as_str()),
-                    v.get("extensions").and_then(|e| e.as_array()),
-                ) {
-                    let exts_vec: Vec<String> = exts
-                        .iter()
-                        .filter_map(|e| e.as_str().map(|s| s.to_string()))
-                        .collect();
-                    res.insert(k, (name.to_string(), exts_vec));
-                }
-            }
-            res
-        } else {
-            HashMap::new()
-        }
-    } else {
-        HashMap::new()
-    };
-
-    let backend_config = args
-        .backend_config
-        .as_deref()
-        .and_then(|raw| serde_json::from_str::<wavical_config::BackendConfig>(raw).ok());
-
-    let network_policy = wavical_shell::net_policy::resolve_shell_network_policy_with_remote(
-        &asset_root,
-        args.project_root.as_deref(),
-        false,
-        args.network_mode.as_deref(),
-        None,
-        args.remote_url.as_deref(),
-        granted_caps,
-    );
-
-    let config = WindowConfig {
-        window_id: effective_app_id,
-        allowed_origins: vec![
-            "http://wavical.localhost".to_string(),
-            "wavical://localhost".to_string(),
-            "https://wavical.localhost".to_string(),
-        ],
-        capabilities,
-        custom_csp: None,
-        dynamic_capabilities: Some(dyn_caps),
-        initial_width: Some(args.window_width),
-        initial_height: Some(args.window_height),
-        title: Some(title),
-        listen_stdin,
-        persist_state: args.persist_state.unwrap_or(true),
-        single_instance: args.single_instance.unwrap_or(true),
-        tray_icon: args.tray_icon,
-        shortcuts: initial_shortcuts,
-        dialog_filters: initial_dialog_filters,
-        backend_config,
-        network_policy,
-        project_root: args.project_root,
-        backend_service: None,
-        asset_root: None,
-        ..Default::default()
-    };
+    }
 
     run_with_config(asset_root, config);
 }

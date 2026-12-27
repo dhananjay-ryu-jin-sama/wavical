@@ -1,5 +1,13 @@
 #![forbid(unsafe_code)]
 
+pub mod manifest;
+pub use manifest::{
+    BackendBuildManifest, MAX_MANIFEST_WINDOW_DIMENSION, MAX_WAVICAL_MANIFEST_BYTES,
+    ManifestParseError, RuntimeBuildManifest, RuntimeSettings, WavicalManifest,
+    parse_runtime_settings_json, parse_wavical_manifest, validate_runtime_settings,
+    validate_tray_icon_rel_path,
+};
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::Read;

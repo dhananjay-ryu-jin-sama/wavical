@@ -119,7 +119,7 @@ fn create_dummy_project(root: &Path) -> (PathBuf, PathBuf) {
     let manifest = WavicalManifest {
         app_id: "pkg-demo".to_string(),
         version: "1.2.3".to_string(),
-        mode: "ultra-safe".to_string(),
+        mode: Some("ultra-safe".to_string()),
         allowlist_sha256: None,
         inline_script_hashes: BTreeMap::new(),
         capabilities: BTreeMap::new(),
@@ -128,6 +128,7 @@ fn create_dummy_project(root: &Path) -> (PathBuf, PathBuf) {
         runtime: None,
         remote_url: None,
         external_links: None,
+        runtime_settings: None,
     };
     fs::write(
         dist.join("wavical-manifest.json"),

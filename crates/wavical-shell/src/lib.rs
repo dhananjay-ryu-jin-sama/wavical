@@ -8,6 +8,16 @@ pub mod net_policy;
 #[cfg(feature = "test-probe")]
 pub mod test_probe;
 pub mod updater;
+pub mod window_config;
+
+#[cfg(feature = "test-hooks")]
+pub use window_config::{
+    TEST_DUMP_WINDOW_CONFIG_ENV, WindowConfigSnapshot, maybe_dump_window_config_for_test_hooks,
+};
+pub use window_config::{
+    WindowConfigInput, build_window_config, default_allowed_origins, derive_packaged_updater_dir,
+    load_packaged_window_config,
+};
 
 use std::borrow::Cow;
 use std::fs;
@@ -202,6 +212,8 @@ pub struct WindowConfig {
     pub dialog_filters: std::collections::HashMap<String, (String, Vec<String>)>,
     /// Optional backend configuration from wavical.config.js (Phase 4 WP5).
     pub backend_config: Option<wavical_config::BackendConfig>,
+    /// Optional AI configuration from wavical.config.js (Phase 3 / Phase 5 R1).
+    pub ai_config: Option<wavical_config::AiConfig>,
     /// Optional project root directory containing wavical.config.js and backend/ (WP5).
     pub project_root: Option<std::path::PathBuf>,
     /// Optional custom or isolated backend bridge service (Phase 4 WP5).
@@ -216,6 +228,8 @@ pub struct WindowConfig {
     pub updater_dir: Option<std::path::PathBuf>,
     /// Optional downloader options (e.g., test-only localhost HTTP overrides).
     pub updater_download_options: Option<wavical_ai::downloader::DownloadOptions>,
+    /// Optional Windows AppUserModelID for taskbar grouping and notifications (Phase 5).
+    pub app_user_model_id: Option<String>,
     /// Phase 4.5 network mode policy (default: UltraSafe).
     pub network_policy: net_policy::ShellNetworkPolicy,
     /// Optional loopback CDP port (dev-shell / test-probe only; never compiled in production).
@@ -255,6 +269,7 @@ impl Default for WindowConfig {
             shortcuts: Vec::new(),
             dialog_filters: std::collections::HashMap::new(),
             backend_config: None,
+            ai_config: None,
             project_root: None,
             backend_service: None,
             asset_root: None,
@@ -262,6 +277,7 @@ impl Default for WindowConfig {
             installed_version: None,
             updater_dir: None,
             updater_download_options: None,
+            app_user_model_id: None,
             network_policy: net_policy::ShellNetworkPolicy::default(),
             #[cfg(any(feature = "dev-shell", feature = "test-probe"))]
             remote_debugging_port: None,

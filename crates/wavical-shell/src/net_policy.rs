@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 use url::Url;
+use wavical_config::{WavicalManifest, parse_wavical_manifest};
 use wavical_netpolicy::allowlist::Allowlist;
 use wavical_netpolicy::csp::{ULTRA_SAFE_CSP, generate_csp};
 use wavical_netpolicy::decisions::{
@@ -185,25 +186,8 @@ fn sanitize_recorded_origin(raw: &str) -> String {
     "unknown".to_string()
 }
 
-/// Subset of `wavical-manifest.json` read by `wavical-shell` at startup for built apps.
-#[derive(Debug, Clone, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct ShellBuildManifest {
-    #[serde(default)]
-    pub app_id: Option<String>,
-    #[serde(default)]
-    pub mode: Option<String>,
-    #[serde(default)]
-    pub allowlist_sha256: Option<String>,
-    #[serde(default)]
-    pub remote_url: Option<String>,
-    #[serde(default)]
-    pub external_links: Option<String>,
-    #[serde(default)]
-    pub inline_script_hashes: BTreeMap<String, Vec<String>>,
-    #[serde(default)]
-    pub assets: BTreeMap<String, String>,
-}
+/// Re-exported canonical build manifest type parsed strictly via `parse_wavical_manifest`.
+pub type ShellBuildManifest = WavicalManifest;
 
 /// Resolved network policy for a `wavical-shell` window.
 #[derive(Debug, Clone)]
@@ -392,16 +376,18 @@ fn find_allowlist_path(manifest_path: &Path, project_root: Option<&Path>) -> Opt
         })
 }
 
-/// Reads `appId` from `wavical-manifest.json` if present and non-empty.
+/// Reads `appId` from `wavical-manifest.json` if present and valid via the single strict parser.
 #[must_use]
 pub fn resolve_manifest_app_id(asset_root: &Path, project_root: Option<&Path>) -> Option<String> {
     let m_path = find_manifest_path(asset_root, project_root)?;
     let raw_bytes = fs::read(&m_path).ok()?;
-    let manifest = serde_json::from_slice::<ShellBuildManifest>(&raw_bytes).ok()?;
-    manifest
-        .app_id
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
+    let manifest = parse_wavical_manifest(&raw_bytes).ok()?;
+    let trimmed = manifest.app_id.trim().to_string();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed)
+    }
 }
 
 /// Verifies a built safe-mode app's `wavical.allowlist.json` against `manifest.allowlistSha256`
@@ -423,7 +409,7 @@ pub fn verify_safe_mode_startup_integrity(
     let Ok(raw_bytes) = fs::read(&m_path) else {
         return Ok(());
     };
-    let Ok(manifest) = serde_json::from_slice::<ShellBuildManifest>(&raw_bytes) else {
+    let Ok(manifest) = parse_wavical_manifest(&raw_bytes) else {
         return Ok(());
     };
     if manifest.mode.as_deref().and_then(parse_network_mode) != Some(NetworkMode::Safe) {
@@ -444,6 +430,135 @@ pub fn verify_safe_mode_startup_integrity(
         return Err("safe-mode allowlist is invalid".to_string());
     }
     Ok(())
+}
+
+/// Resolve [`ShellNetworkPolicy`] from an already-parsed [`WavicalManifest`] (single-parse path
+/// used by [`crate::window_config::build_window_config`] for packaged apps).
+#[must_use]
+pub fn resolve_network_policy_from_parsed_manifest(
+    manifest_path: &Path,
+    manifest: &WavicalManifest,
+    project_root: Option<&Path>,
+    app_capabilities: Vec<String>,
+) -> ShellNetworkPolicy {
+    let mut policy = ShellNetworkPolicy {
+        is_dev_command: false,
+        app_capabilities,
+        ..ShellNetworkPolicy::default()
+    };
+
+    let Some(mode_str) = manifest.mode.as_deref() else {
+        tracing::warn!(
+            security_event = "manifest_mode_fallback",
+            mode = "ultra-safe",
+            reason = "manifest has no mode: app runs in ultra-safe",
+            "manifest has no mode: app runs in ultra-safe"
+        );
+        policy.manifest_assets = Some(manifest.assets.clone());
+        return policy;
+    };
+
+    let Some(mode) = parse_network_mode(mode_str) else {
+        tracing::warn!(
+            security_event = "manifest_mode_fallback",
+            mode = "ultra-safe",
+            reason = "manifest has invalid mode; falling back to ultra-safe"
+        );
+        policy.manifest_assets = Some(manifest.assets.clone());
+        return policy;
+    };
+
+    policy.mode = mode;
+    policy.manifest_assets = Some(manifest.assets.clone());
+    policy.external_links = manifest
+        .external_links
+        .as_deref()
+        .and_then(parse_external_links_mode)
+        .unwrap_or(ExternalLinksMode::Browser);
+
+    for (page, tokens) in &manifest.inline_script_hashes {
+        let parsed_hashes = tokens
+            .iter()
+            .filter_map(|t| {
+                t.strip_prefix("'sha256-")
+                    .and_then(|rest| rest.strip_suffix('\''))
+                    .map(|b64| CspHash {
+                        base64_digest: b64.to_string(),
+                    })
+            })
+            .collect();
+        policy
+            .inline_script_hashes
+            .insert(page.clone(), parsed_hashes);
+    }
+
+    if matches!(mode, NetworkMode::Open | NetworkMode::Safe) {
+        let allowlist_path = find_allowlist_path(manifest_path, project_root);
+
+        if let Some(al_path) = allowlist_path {
+            if let Ok(al_bytes) = fs::read(&al_path) {
+                if mode == NetworkMode::Safe
+                    && !verify_allowlist_sha256(&al_bytes, manifest.allowlist_sha256.as_deref())
+                {
+                    tracing::error!(
+                        security_event = "allowlist_hash_mismatch",
+                        mode = "ultra-safe",
+                        reason = "wavical.allowlist.json hash mismatch; falling back to ultra-safe"
+                    );
+                    policy.mode = NetworkMode::UltraSafe;
+                    return policy;
+                }
+                match Allowlist::parse_bytes(&al_bytes) {
+                    Ok(al) => policy.allowlist = Some(al),
+                    Err(_) if mode == NetworkMode::Safe => {
+                        tracing::error!(
+                            security_event = "allowlist_invalid",
+                            mode = "ultra-safe",
+                            reason = "invalid wavical.allowlist.json; falling back to ultra-safe"
+                        );
+                        policy.mode = NetworkMode::UltraSafe;
+                        return policy;
+                    }
+                    Err(_) => {}
+                }
+            }
+        } else if mode == NetworkMode::Safe {
+            tracing::error!(
+                security_event = "allowlist_missing",
+                mode = "ultra-safe",
+                reason = "wavical.allowlist.json missing in safe build; falling back to ultra-safe"
+            );
+            policy.mode = NetworkMode::UltraSafe;
+            return policy;
+        }
+    }
+
+    if let Some(ref raw_remote) = manifest.remote_url {
+        let ctx = policy.as_context();
+        if decide_remote_ui(&ctx, raw_remote) == PolicyDecision::Allow
+            && let Ok(remote_origin) = extract_origin(raw_remote)
+        {
+            policy.remote_url = Some(raw_remote.clone());
+            policy.remote_url_origin = Some(remote_origin);
+        } else {
+            tracing::warn!(
+                security_event = "remote_ui_rejected",
+                mode = mode_label(policy.mode),
+                origin = %safe_log_origin(raw_remote),
+                "window.remoteUrl is not allowed in this mode/allowlist and was ignored"
+            );
+        }
+    }
+
+    tracing::info!(
+        security_event = "shell_startup",
+        mode = mode_label(policy.mode),
+        is_dev = policy.is_dev_command,
+        has_remote_ui = policy.remote_url.is_some(),
+        "Wavical shell network policy initialized"
+    );
+
+    policy
 }
 
 /// Resolves the shell's `ShellNetworkPolicy` from either the build manifest (built apps)
@@ -513,7 +628,7 @@ pub fn resolve_shell_network_policy_with_options(
     let candidate_remote_url: Option<String>;
 
     if !is_dev_command {
-        // Built app: ignore dev flags/env overrides; load strictly from manifest.
+        // Built app: ignore dev flags/env overrides; load strictly from manifest via ONE strict parser.
         let manifest_path = find_manifest_path(asset_root, project_root);
         let Some(m_path) = manifest_path else {
             tracing::warn!(
@@ -533,7 +648,7 @@ pub fn resolve_shell_network_policy_with_options(
             return policy;
         };
 
-        let Ok(manifest) = serde_json::from_slice::<ShellBuildManifest>(&raw_bytes) else {
+        let Ok(manifest) = parse_wavical_manifest(&raw_bytes) else {
             tracing::warn!(
                 security_event = "manifest_mode_fallback",
                 mode = "ultra-safe",
@@ -542,93 +657,12 @@ pub fn resolve_shell_network_policy_with_options(
             return policy;
         };
 
-        let Some(mode_str) = manifest.mode.as_deref() else {
-            tracing::warn!(
-                security_event = "manifest_mode_fallback",
-                mode = "ultra-safe",
-                reason = "manifest has no mode: app runs in ultra-safe",
-                "manifest has no mode: app runs in ultra-safe"
-            );
-            policy.manifest_assets = Some(manifest.assets);
-            return policy;
-        };
-
-        let Some(mode) = parse_network_mode(mode_str) else {
-            tracing::warn!(
-                security_event = "manifest_mode_fallback",
-                mode = "ultra-safe",
-                reason = "manifest has invalid mode; falling back to ultra-safe"
-            );
-            policy.manifest_assets = Some(manifest.assets);
-            return policy;
-        };
-
-        policy.mode = mode;
-        policy.manifest_assets = Some(manifest.assets);
-        policy.external_links = manifest
-            .external_links
-            .as_deref()
-            .and_then(parse_external_links_mode)
-            .unwrap_or(ExternalLinksMode::Browser);
-        candidate_remote_url = manifest.remote_url;
-
-        for (page, tokens) in manifest.inline_script_hashes {
-            let parsed_hashes = tokens
-                .into_iter()
-                .filter_map(|t| {
-                    t.strip_prefix("'sha256-")
-                        .and_then(|rest| rest.strip_suffix('\''))
-                        .map(|b64| CspHash {
-                            base64_digest: b64.to_string(),
-                        })
-                })
-                .collect();
-            policy.inline_script_hashes.insert(page, parsed_hashes);
-        }
-
-        if matches!(mode, NetworkMode::Open | NetworkMode::Safe) {
-            let allowlist_path = find_allowlist_path(&m_path, project_root);
-
-            if let Some(al_path) = allowlist_path {
-                if let Ok(al_bytes) = fs::read(&al_path) {
-                    if mode == NetworkMode::Safe
-                        && !verify_allowlist_sha256(&al_bytes, manifest.allowlist_sha256.as_deref())
-                    {
-                        tracing::error!(
-                            security_event = "allowlist_hash_mismatch",
-                            mode = "ultra-safe",
-                            reason =
-                                "wavical.allowlist.json hash mismatch; falling back to ultra-safe"
-                        );
-                        policy.mode = NetworkMode::UltraSafe;
-                        return policy;
-                    }
-                    match Allowlist::parse_bytes(&al_bytes) {
-                        Ok(al) => policy.allowlist = Some(al),
-                        Err(_) if mode == NetworkMode::Safe => {
-                            tracing::error!(
-                                security_event = "allowlist_invalid",
-                                mode = "ultra-safe",
-                                reason =
-                                    "invalid wavical.allowlist.json; falling back to ultra-safe"
-                            );
-                            policy.mode = NetworkMode::UltraSafe;
-                            return policy;
-                        }
-                        Err(_) => {}
-                    }
-                }
-            } else if mode == NetworkMode::Safe {
-                tracing::error!(
-                    security_event = "allowlist_missing",
-                    mode = "ultra-safe",
-                    reason =
-                        "wavical.allowlist.json missing in safe build; falling back to ultra-safe"
-                );
-                policy.mode = NetworkMode::UltraSafe;
-                return policy;
-            }
-        }
+        return resolve_network_policy_from_parsed_manifest(
+            &m_path,
+            &manifest,
+            project_root,
+            policy.app_capabilities,
+        );
     } else {
         // Dev command
         policy.mode = dev_mode_override

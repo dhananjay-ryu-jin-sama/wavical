@@ -1705,6 +1705,99 @@ pub fn run_dev(dir: &Path) -> Result<(), CliError> {
     run_dev_with_mode(dir, "open", false)
 }
 
+/// Build the `Command` used by `wavical dev` / `dev-safe` / `dev-ultra-safe` to spawn
+/// `wavical-shell-dev` with the full validated runtime settings.
+pub fn build_dev_shell_command(
+    shell_bin: &Path,
+    session_token: &str,
+    config: &wavical_config::AppConfig,
+    src_dir: &Path,
+    project_root: &Path,
+    mode: &str,
+    record: bool,
+) -> Command {
+    let caps_json =
+        serde_json::to_string(&config.granted_capabilities()).unwrap_or_else(|_| "[]".to_string());
+    let runtime_settings = wavical_config::RuntimeSettings::from_app_config(config);
+    let runtime_settings_json =
+        serde_json::to_string(&runtime_settings).unwrap_or_else(|_| "{}".to_string());
+
+    let mut cmd = Command::new(shell_bin);
+    cmd.env(DEV_SESSION_TOKEN_ENV, session_token)
+        .arg("--app-id")
+        .arg(&config.app_id)
+        .arg("--app-version")
+        .arg(config.app_version())
+        .arg("--window-title")
+        .arg(config.window_title())
+        .arg("--window-width")
+        .arg(config.window_width().to_string())
+        .arg("--window-height")
+        .arg(config.window_height().to_string())
+        .arg("--capabilities")
+        .arg(&caps_json)
+        .arg("--runtime-settings")
+        .arg(&runtime_settings_json)
+        .arg("--asset-root")
+        .arg(src_dir)
+        .arg("--dev");
+
+    if !config.persist_window_state() {
+        cmd.arg("--persist-state").arg("false");
+    }
+    if !config.single_instance_or_default() {
+        cmd.arg("--single-instance").arg("false");
+    }
+    if let Some(tray_icon) = config.tray_icon() {
+        cmd.arg("--tray-icon").arg(tray_icon);
+    }
+    if let Some(shortcuts_json) = config
+        .shortcuts
+        .as_ref()
+        .and_then(|s| serde_json::to_string(s).ok())
+    {
+        cmd.arg("--shortcuts").arg(shortcuts_json);
+    }
+    if let Some(dialog) = &config.dialog
+        && let Ok(filters_json) = serde_json::to_string(&dialog.filters)
+    {
+        cmd.arg("--dialog-filters").arg(filters_json);
+    }
+    if let Some(backend) = &config.backend
+        && let Ok(backend_json) = serde_json::to_string(backend)
+    {
+        cmd.arg("--backend-config").arg(backend_json);
+    }
+    if let Some(ai) = &config.ai
+        && let Ok(ai_json) = serde_json::to_string(ai)
+    {
+        cmd.arg("--ai-config").arg(ai_json);
+    }
+    if let Some(updater) = &config.updater
+        && let Ok(updater_json) = serde_json::to_string(updater)
+    {
+        cmd.arg("--updater-config").arg(updater_json);
+    }
+    cmd.arg("--app-user-model-id")
+        .arg(config.app_user_model_id());
+    if let Some(dev_url) = config.dev_url() {
+        cmd.arg("--dev-url").arg(dev_url);
+    }
+    if let Some(ref remote_url) = config.window.as_ref().and_then(|w| w.remote_url.clone()) {
+        cmd.arg("--remote-url").arg(remote_url);
+    }
+    cmd.arg("--project-root")
+        .arg(project_root)
+        .arg("--network-mode")
+        .arg(mode)
+        .arg("--external-links")
+        .arg(config.external_links().as_str());
+    if record {
+        cmd.arg("--record");
+    }
+    cmd
+}
+
 /// Launch development server with explicit network mode and optional `--record`.
 pub fn run_dev_with_mode(dir: &Path, mode: &str, record: bool) -> Result<(), CliError> {
     let cli_entry = Instant::now();
@@ -1774,70 +1867,22 @@ pub fn run_dev_with_mode(dir: &Path, mode: &str, record: bool) -> Result<(), Cli
     let shell_bin = find_wavical_dev_shell()?;
     let session_token = generate_dev_session_token()?;
 
-    // 5. Spawn wavical-shell-dev with initial configuration and parent session token
-    let caps_json =
-        serde_json::to_string(&config.granted_capabilities()).unwrap_or_else(|_| "[]".to_string());
-
-    let mut cmd = Command::new(&shell_bin);
-    cmd.env(DEV_SESSION_TOKEN_ENV, &session_token)
-        .arg("--app-id")
-        .arg(&config.app_id)
-        .arg("--window-title")
-        .arg(config.window_title())
-        .arg("--window-width")
-        .arg(config.window_width().to_string())
-        .arg("--window-height")
-        .arg(config.window_height().to_string())
-        .arg("--capabilities")
-        .arg(&caps_json)
-        .arg("--asset-root")
-        .arg(&src_dir)
-        .arg("--dev");
-
-    if !config.persist_window_state() {
-        cmd.arg("--persist-state").arg("false");
-    }
-    if !config.single_instance_or_default() {
-        cmd.arg("--single-instance").arg("false");
-    }
-    if let Some(tray_icon) = config.tray_icon() {
-        cmd.arg("--tray-icon").arg(tray_icon);
-    }
-    if let Some(shortcuts_json) = config
-        .shortcuts
-        .as_ref()
-        .and_then(|s| serde_json::to_string(s).ok())
-    {
-        cmd.arg("--shortcuts").arg(shortcuts_json);
-    }
-    if let Some(dialog) = &config.dialog
-        && let Ok(filters_json) = serde_json::to_string(&dialog.filters)
-    {
-        cmd.arg("--dialog-filters").arg(filters_json);
-    }
-    if let Some(backend) = &config.backend
-        && let Ok(backend_json) = serde_json::to_string(backend)
-    {
-        cmd.arg("--backend-config").arg(backend_json);
-    }
-    if let Some(dev_url) = config.dev_url() {
-        cmd.arg("--dev-url").arg(dev_url);
-    }
     if let Some(ref remote_url) = config.window.as_ref().and_then(|w| w.remote_url.clone()) {
         eprintln!(
             "WARNING: window.remoteUrl ('{remote_url}') in open mode grants native app capabilities to that remote site!"
         );
-        cmd.arg("--remote-url").arg(remote_url);
     }
-    cmd.arg("--project-root")
-        .arg(&project_root)
-        .arg("--network-mode")
-        .arg(mode)
-        .arg("--external-links")
-        .arg(config.external_links().as_str());
-    if record {
-        cmd.arg("--record");
-    }
+
+    // 5. Spawn wavical-shell-dev with initial configuration and parent session token
+    let mut cmd = build_dev_shell_command(
+        &shell_bin,
+        &session_token,
+        &config,
+        &src_dir,
+        &project_root,
+        mode,
+        record,
+    );
 
     let shell_start = Instant::now();
     let mut child = cmd
@@ -2228,40 +2273,8 @@ fn terminate_child(
     let _ = child.wait();
 }
 
-/// Manifest file (`wavical-manifest.json`) generated in the build output directory.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct WavicalManifest {
-    #[serde(rename = "appId")]
-    pub app_id: String,
-    pub version: String,
-    pub mode: String,
-    #[serde(
-        rename = "allowlistSha256",
-        skip_serializing_if = "Option::is_none",
-        default
-    )]
-    pub allowlist_sha256: Option<String>,
-    #[serde(
-        rename = "inlineScriptHashes",
-        skip_serializing_if = "BTreeMap::is_empty",
-        default
-    )]
-    pub inline_script_hashes: BTreeMap<String, Vec<String>>,
-    pub capabilities: BTreeMap<String, bool>,
-    pub assets: BTreeMap<String, String>,
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub backend: Option<backend_build::BackendBuildManifest>,
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub runtime: Option<backend_build::RuntimeBuildManifest>,
-    #[serde(rename = "remoteUrl", skip_serializing_if = "Option::is_none", default)]
-    pub remote_url: Option<String>,
-    #[serde(
-        rename = "externalLinks",
-        skip_serializing_if = "Option::is_none",
-        default
-    )]
-    pub external_links: Option<String>,
-}
+/// Canonical `wavical-manifest.json` type re-exported from `wavical-config`.
+pub use wavical_config::{RuntimeSettings, WavicalManifest};
 
 fn has_javascript_files(dir: &Path) -> bool {
     if let Ok(entries) = std::fs::read_dir(dir) {
@@ -2824,10 +2837,11 @@ pub fn run_build_with_mode(
         }
     }
 
+    let runtime_settings = RuntimeSettings::from_app_config(&config);
     let manifest = WavicalManifest {
         app_id: config.app_id.clone(),
-        version: config.version_or_default().to_string(),
-        mode: mode_str(mode).to_string(),
+        version: config.app_version().to_string(),
+        mode: Some(mode_str(mode).to_string()),
         allowlist_sha256,
         inline_script_hashes,
         capabilities,
@@ -2836,6 +2850,7 @@ pub fn run_build_with_mode(
         runtime: runtime_manifest,
         remote_url,
         external_links: Some(config.external_links().as_str().to_string()),
+        runtime_settings: Some(runtime_settings),
     };
 
     write_wavical_manifest(&out_dir, &manifest)?;
@@ -3630,21 +3645,6 @@ pub struct DoctorAppReport {
     pub log_path: Option<PathBuf>,
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-struct DoctorManifestView {
-    #[serde(default)]
-    app_id: String,
-    #[serde(default)]
-    version: String,
-    #[serde(default)]
-    mode: Option<String>,
-    #[serde(default)]
-    allowlist_sha256: Option<String>,
-    #[serde(default)]
-    inline_script_hashes: BTreeMap<String, Vec<String>>,
-}
-
 fn resolve_manifest_path(app_path: &Path) -> Result<PathBuf, CliError> {
     if app_path.is_file() {
         return Ok(app_path.to_path_buf());
@@ -3681,7 +3681,7 @@ fn query_shell_version_string(shell_path: &Path) -> Option<String> {
 pub fn inspect_built_app(app_path: &Path) -> Result<DoctorAppReport, CliError> {
     let manifest_path = resolve_manifest_path(app_path)?;
     let raw = std::fs::read(&manifest_path).map_err(|e| CliError::ShellError(e.to_string()))?;
-    let manifest: DoctorManifestView = serde_json::from_slice(&raw).map_err(|e| {
+    let manifest = wavical_config::parse_wavical_manifest(&raw).map_err(|e| {
         CliError::ShellError(format!(
             "invalid wavical-manifest.json at '{}': {e}",
             manifest_path.display()

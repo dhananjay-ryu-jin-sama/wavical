@@ -358,6 +358,11 @@ impl Capabilities {
     pub fn is_empty(&self) -> bool {
         self.methods.is_empty()
     }
+
+    /// Return the sorted list of explicitly granted capability names.
+    pub fn granted_list(&self) -> Vec<String> {
+        self.methods.iter().cloned().collect()
+    }
 }
 
 /// Signature for synchronous IPC handler functions.

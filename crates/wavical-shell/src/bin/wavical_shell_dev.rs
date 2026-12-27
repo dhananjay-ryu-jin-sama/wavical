@@ -1,21 +1,27 @@
 #![forbid(unsafe_code)]
 
 use clap::Parser;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::process;
-use std::sync::{Arc, RwLock};
+use wavical_config::{
+    AiConfig, BackendConfig, DialogFilterConfig, RuntimeSettings, UpdaterConfig,
+    parse_runtime_settings_json,
+};
 use wavical_shell::dev_channel::{
     DEV_SESSION_TOKEN_ENV, DEV_SHELL_BINARY_MARKER, start_dev_stdin_session,
     validate_dev_startup_requirements,
 };
 #[cfg(feature = "test-hooks")]
 use wavical_shell::{
-    TEST_HOOKS_BINARY_MARKER, WindowConfig, get_asset_root, hardening, run_dev_with_config,
-    validate_test_proxy_url, validate_test_spki_pin,
+    TEST_HOOKS_BINARY_MARKER, WindowConfigInput, build_window_config, get_asset_root, hardening,
+    maybe_dump_window_config_for_test_hooks, run_dev_with_config, validate_test_proxy_url,
+    validate_test_spki_pin,
 };
 #[cfg(not(feature = "test-hooks"))]
-use wavical_shell::{WindowConfig, get_asset_root, hardening, run_dev_with_config};
+use wavical_shell::{
+    WindowConfigInput, build_window_config, get_asset_root, hardening, run_dev_with_config,
+};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -28,17 +34,21 @@ pub struct DevShellCli {
     #[arg(long, env = "WAVICAL_APP_ID", default_value = "main")]
     pub app_id: String,
 
+    /// Application semantic version from config (`app.version` / `version`)
+    #[arg(long)]
+    pub app_version: Option<String>,
+
     /// Application window title
     #[arg(long, env = "WAVICAL_WINDOW_TITLE")]
     pub window_title: Option<String>,
 
     /// Initial window width in pixels
-    #[arg(long, env = "WAVICAL_WINDOW_WIDTH", default_value = "1200")]
-    pub window_width: u32,
+    #[arg(long, env = "WAVICAL_WINDOW_WIDTH")]
+    pub window_width: Option<u32>,
 
     /// Initial window height in pixels
-    #[arg(long, env = "WAVICAL_WINDOW_HEIGHT", default_value = "800")]
-    pub window_height: u32,
+    #[arg(long, env = "WAVICAL_WINDOW_HEIGHT")]
+    pub window_height: Option<u32>,
 
     /// Capabilities grant list (JSON array/object or comma-separated list)
     #[arg(long, env = "WAVICAL_CAPABILITIES")]
@@ -71,6 +81,22 @@ pub struct DevShellCli {
     /// Optional serialized BackendConfig JSON string (Phase 4 WP5)
     #[arg(long, env = "WAVICAL_BACKEND_CONFIG")]
     pub backend_config: Option<String>,
+
+    /// Optional serialized AiConfig JSON string
+    #[arg(long)]
+    pub ai_config: Option<String>,
+
+    /// Optional serialized UpdaterConfig JSON string
+    #[arg(long)]
+    pub updater_config: Option<String>,
+
+    /// Optional Windows AppUserModelID
+    #[arg(long)]
+    pub app_user_model_id: Option<String>,
+
+    /// Optional validated RuntimeSettings JSON string (shared schema with wavical-manifest.json)
+    #[arg(long)]
+    pub runtime_settings: Option<String>,
 
     /// Optional project root directory (Phase 4 WP5)
     #[arg(long, env = "WAVICAL_PROJECT_ROOT")]
@@ -115,6 +141,138 @@ pub struct DevShellCli {
     pub test_spki: Option<String>,
 }
 
+fn parse_dev_capabilities(raw: Option<&str>) -> Vec<String> {
+    let mut granted = Vec::new();
+    let Some(caps_raw) = raw else {
+        return granted;
+    };
+    let trimmed = caps_raw.trim();
+    if trimmed.starts_with('[') {
+        if let Ok(list) = serde_json::from_str::<Vec<String>>(trimmed) {
+            granted.extend(list);
+        }
+    } else if trimmed.starts_with('{') {
+        if let Ok(map) = serde_json::from_str::<HashMap<String, bool>>(trimmed) {
+            for (cap, is_granted) in map {
+                if is_granted {
+                    granted.push(cap);
+                }
+            }
+        }
+    } else {
+        for cap in trimmed.split(',') {
+            let c = cap.trim();
+            if !c.is_empty() {
+                granted.push(c.to_string());
+            }
+        }
+    }
+    granted.sort();
+    granted.dedup();
+    granted
+}
+
+fn parse_dev_shortcuts(raw: &str) -> Vec<String> {
+    let trimmed = raw.trim();
+    if trimmed.starts_with('[') {
+        serde_json::from_str::<Vec<String>>(trimmed).unwrap_or_default()
+    } else {
+        trimmed
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect()
+    }
+}
+
+fn parse_dev_dialog_filters(raw: &str) -> BTreeMap<String, DialogFilterConfig> {
+    if let Ok(map) = serde_json::from_str::<BTreeMap<String, DialogFilterConfig>>(raw) {
+        return map;
+    }
+    if let Ok(map) = serde_json::from_str::<HashMap<String, (String, Vec<String>)>>(raw) {
+        return map
+            .into_iter()
+            .map(|(k, (name, extensions))| (k, DialogFilterConfig { name, extensions }))
+            .collect();
+    }
+    if let Ok(map) = serde_json::from_str::<HashMap<String, serde_json::Value>>(raw) {
+        let mut res = BTreeMap::new();
+        for (k, v) in map {
+            if let (Some(name), Some(exts)) = (
+                v.get("name").and_then(|n| n.as_str()),
+                v.get("extensions").and_then(|e| e.as_array()),
+            ) {
+                let extensions: Vec<String> = exts
+                    .iter()
+                    .filter_map(|e| e.as_str().map(str::to_string))
+                    .collect();
+                res.insert(
+                    k,
+                    DialogFilterConfig {
+                        name: name.to_string(),
+                        extensions,
+                    },
+                );
+            }
+        }
+        return res;
+    }
+    BTreeMap::new()
+}
+
+fn build_dev_runtime_settings(args: &DevShellCli) -> Result<RuntimeSettings, String> {
+    let mut settings = if let Some(ref raw) = args.runtime_settings {
+        parse_runtime_settings_json(raw).map_err(|e| format!("invalid --runtime-settings: {e}"))?
+    } else {
+        RuntimeSettings::default()
+    };
+
+    if args.window_title.is_some() {
+        settings.window_title = args.window_title.clone();
+    }
+    if args.window_width.is_some() {
+        settings.window_width = args.window_width;
+    }
+    if args.window_height.is_some() {
+        settings.window_height = args.window_height;
+    }
+    if args.persist_state.is_some() {
+        settings.persist_state = args.persist_state;
+    }
+    if args.single_instance.is_some() {
+        settings.single_instance = args.single_instance;
+    }
+    if args.tray_icon.is_some() {
+        settings.tray_icon = args.tray_icon.clone();
+    }
+    if let Some(ref raw) = args.shortcuts {
+        settings.shortcuts = parse_dev_shortcuts(raw);
+    }
+    if let Some(ref raw) = args.dialog_filters {
+        settings.dialog_filters = parse_dev_dialog_filters(raw);
+    }
+    if let Some(ref raw) = args.backend_config
+        && let Ok(parsed) = serde_json::from_str::<BackendConfig>(raw)
+    {
+        settings.backend = Some(parsed);
+    }
+    if let Some(ref raw) = args.ai_config
+        && let Ok(parsed) = serde_json::from_str::<AiConfig>(raw)
+    {
+        settings.ai = Some(parsed);
+    }
+    if let Some(ref raw) = args.updater_config
+        && let Ok(parsed) = serde_json::from_str::<UpdaterConfig>(raw)
+    {
+        settings.updater = Some(parsed);
+    }
+    if args.app_user_model_id.is_some() {
+        settings.app_user_model_id = args.app_user_model_id.clone();
+    }
+
+    Ok(settings)
+}
+
 fn main() {
     // Route tracing errors to stderr so stdout remains clean for JSON replies/diagnostics
     // and dev terminal output is not duplicated with raw INFO/WARN tracing lines.
@@ -154,7 +312,7 @@ fn main() {
         },
         None => None,
     };
-    let asset_root = args.asset_root.unwrap_or_else(get_asset_root);
+    let asset_root = args.asset_root.clone().unwrap_or_else(get_asset_root);
 
     let env_token = std::env::var(DEV_SESSION_TOKEN_ENV).ok();
     let expected_token = match validate_dev_startup_requirements(
@@ -170,6 +328,55 @@ fn main() {
         }
     };
 
+    let runtime_settings = match build_dev_runtime_settings(&args) {
+        Ok(s) => s,
+        Err(err) => {
+            eprintln!("error: {err}");
+            process::exit(1);
+        }
+    };
+
+    let granted_caps = parse_dev_capabilities(args.capabilities.as_deref());
+    let input = WindowConfigInput {
+        asset_root: asset_root.clone(),
+        project_root: args.project_root.clone(),
+        is_dev_command: true,
+        app_id: args.app_id.clone(),
+        installed_version: args.app_version.clone(),
+        granted_capabilities: granted_caps,
+        runtime_settings,
+        network_mode: args.network_mode.clone(),
+        dev_url: args.dev_url.clone(),
+        remote_url: args.remote_url.clone(),
+        external_links: args.external_links.clone(),
+        record: args.record,
+        updater_dir: None,
+        parsed_manifest: None,
+        remote_debugging_port: args.remote_debugging_port,
+        #[cfg(feature = "test-hooks")]
+        test_proxy,
+        #[cfg(feature = "test-hooks")]
+        test_spki,
+    };
+
+    let config = build_window_config(input);
+
+    #[cfg(feature = "test-hooks")]
+    {
+        tracing::info!(
+            test_hooks_marker = TEST_HOOKS_BINARY_MARKER,
+            "Test hooks feature enabled in wavical-shell-dev"
+        );
+        match maybe_dump_window_config_for_test_hooks(&config) {
+            Ok(true) => process::exit(0),
+            Ok(false) => {}
+            Err(err) => {
+                eprintln!("error: {err}");
+                process::exit(1);
+            }
+        }
+    }
+
     let dev_session = match start_dev_stdin_session(expected_token) {
         Ok(session) => session,
         Err(err) => {
@@ -182,147 +389,6 @@ fn main() {
         marker = DEV_SHELL_BINARY_MARKER,
         "Authenticated dev shell session"
     );
-    #[cfg(feature = "test-hooks")]
-    tracing::info!(
-        test_hooks_marker = TEST_HOOKS_BINARY_MARKER,
-        "Test hooks feature enabled in wavical-shell-dev"
-    );
-
-    let mut capabilities = wavical_ipc::Capabilities::new();
-    let mut granted_caps = Vec::new();
-    if let Some(ref caps_raw) = args.capabilities {
-        let trimmed = caps_raw.trim();
-        if trimmed.starts_with('[') {
-            if let Ok(list) = serde_json::from_str::<Vec<String>>(trimmed) {
-                for cap in list {
-                    granted_caps.push(cap.clone());
-                    capabilities.grant(cap);
-                }
-            }
-        } else if trimmed.starts_with('{') {
-            if let Ok(map) = serde_json::from_str::<HashMap<String, bool>>(trimmed) {
-                for (cap, granted) in map {
-                    if granted {
-                        granted_caps.push(cap.clone());
-                        capabilities.grant(cap);
-                    }
-                }
-            }
-        } else {
-            for cap in trimmed.split(',') {
-                let c = cap.trim();
-                if !c.is_empty() {
-                    granted_caps.push(c.to_string());
-                    capabilities.grant(c);
-                }
-            }
-        }
-    }
-
-    let dyn_caps = Arc::new(RwLock::new(capabilities.clone()));
-    let title = args
-        .window_title
-        .clone()
-        .unwrap_or_else(|| args.app_id.clone());
-
-    let initial_shortcuts = if let Some(ref raw) = args.shortcuts {
-        let trimmed = raw.trim();
-        if trimmed.starts_with('[') {
-            serde_json::from_str::<Vec<String>>(trimmed).unwrap_or_default()
-        } else {
-            trimmed
-                .split(',')
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .collect()
-        }
-    } else {
-        Vec::new()
-    };
-
-    let initial_dialog_filters = if let Some(ref raw) = args.dialog_filters {
-        if let Ok(map) = serde_json::from_str::<HashMap<String, (String, Vec<String>)>>(raw) {
-            map
-        } else if let Ok(map) = serde_json::from_str::<HashMap<String, serde_json::Value>>(raw) {
-            let mut res = HashMap::new();
-            for (k, v) in map {
-                if let (Some(name), Some(exts)) = (
-                    v.get("name").and_then(|n| n.as_str()),
-                    v.get("extensions").and_then(|e| e.as_array()),
-                ) {
-                    let exts_vec: Vec<String> = exts
-                        .iter()
-                        .filter_map(|e| e.as_str().map(|s| s.to_string()))
-                        .collect();
-                    res.insert(k, (name.to_string(), exts_vec));
-                }
-            }
-            res
-        } else {
-            HashMap::new()
-        }
-    } else {
-        HashMap::new()
-    };
-
-    let backend_config = args
-        .backend_config
-        .as_deref()
-        .and_then(|raw| serde_json::from_str::<wavical_config::BackendConfig>(raw).ok());
-
-    let mut network_policy = wavical_shell::net_policy::resolve_shell_network_policy_with_options(
-        &asset_root,
-        args.project_root.as_deref(),
-        true,
-        args.network_mode.as_deref(),
-        args.dev_url.as_deref(),
-        args.remote_url.as_deref(),
-        args.external_links.as_deref(),
-        granted_caps,
-    );
-    if args.record {
-        let rec_path = args
-            .project_root
-            .as_deref()
-            .unwrap_or_else(|| std::path::Path::new("."))
-            .join(".wavical")
-            .join("recorded-blocks.json");
-        network_policy.recorder = Some(std::sync::Arc::new(
-            wavical_shell::net_policy::BlockRecorder::new(Some(rec_path)),
-        ));
-    }
-
-    let config = WindowConfig {
-        window_id: args.app_id,
-        allowed_origins: vec![
-            "http://wavical.localhost".to_string(),
-            "wavical://localhost".to_string(),
-            "https://wavical.localhost".to_string(),
-        ],
-        capabilities,
-        custom_csp: None,
-        dynamic_capabilities: Some(dyn_caps),
-        initial_width: Some(args.window_width),
-        initial_height: Some(args.window_height),
-        title: Some(title),
-        listen_stdin: true,
-        persist_state: args.persist_state.unwrap_or(true),
-        single_instance: args.single_instance.unwrap_or(true),
-        tray_icon: args.tray_icon,
-        shortcuts: initial_shortcuts,
-        dialog_filters: initial_dialog_filters,
-        backend_config,
-        project_root: args.project_root,
-        backend_service: None,
-        asset_root: None,
-        network_policy,
-        remote_debugging_port: args.remote_debugging_port,
-        #[cfg(feature = "test-hooks")]
-        test_proxy,
-        #[cfg(feature = "test-hooks")]
-        test_spki,
-        ..Default::default()
-    };
 
     run_dev_with_config(asset_root, config, dev_session);
 }

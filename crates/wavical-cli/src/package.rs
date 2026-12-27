@@ -5,15 +5,13 @@ use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 
-use wavical_config::{is_safe_app_id_for_path, validate_config};
+use wavical_config::{is_safe_app_id_for_path, parse_wavical_manifest, validate_config};
 use wavical_ipc::{CURRENT_LAUNCHER_VERSION, VersionPackageRecord, validate_safe_version_dir_name};
 use wavical_protocol::validate_archive_entry_path;
 use zip::CompressionMethod;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
-use crate::{
-    CliError, PackageArgs, WavicalManifest, codesign, find_wavical_shell, nsis, sha256, signer,
-};
+use crate::{CliError, PackageArgs, codesign, find_wavical_shell, nsis, sha256, signer};
 
 /// Plan §1.8: warn when staged package size exceeds 100 MB (excluding AI models).
 pub const PACKAGE_SIZE_WARNING_BYTES: u64 = 100 * 1024 * 1024;
@@ -36,6 +34,7 @@ const FORBIDDEN_DEV_MARKERS: &[&[u8]] = &[
     b"WAVICAL_DEV_SHELL_CHANNEL_V1_MARKER",
     b"WAVICAL_TEST_HOOKS_V1_MARKER",
     b"WAVICAL_TEST_PROBE_V1_MARKER",
+    b"WAVICAL_TEST_DUMP_WINDOW_CONFIG",
     b"--remote-debugging-port",
     b"--test-proxy",
     b"--test-spki",
@@ -373,14 +372,19 @@ pub fn run_package_with_options(
         ));
     }
 
-    let manifest_raw = fs::read_to_string(&dist_manifest_path)?;
-    let manifest: WavicalManifest = serde_json::from_str(&manifest_raw)
+    let manifest_raw = fs::read(&dist_manifest_path)?;
+    let manifest = parse_wavical_manifest(&manifest_raw)
         .map_err(|e| CliError::SecurityError(format!("invalid dist/wavical-manifest.json: {e}")))?;
 
-    if !matches!(manifest.mode.as_str(), "open" | "safe" | "ultra-safe") {
+    let Some(manifest_mode) = manifest.mode.as_deref() else {
+        return Err(CliError::SecurityError(
+            "dist/wavical-manifest.json has no mode; expected open, safe, or ultra-safe"
+                .to_string(),
+        ));
+    };
+    if !matches!(manifest_mode, "open" | "safe" | "ultra-safe") {
         return Err(CliError::SecurityError(format!(
-            "dist/wavical-manifest.json has invalid mode '{}'; expected open, safe, or ultra-safe",
-            manifest.mode
+            "dist/wavical-manifest.json has invalid mode '{manifest_mode}'; expected open, safe, or ultra-safe"
         )));
     }
     if manifest.app_id != config.app_id {
@@ -389,7 +393,7 @@ pub fn run_package_with_options(
             manifest.app_id, config.app_id
         )));
     }
-    if manifest.mode == "ultra-safe"
+    if manifest_mode == "ultra-safe"
         && config
             .window
             .as_ref()
@@ -540,7 +544,7 @@ pub fn run_package_with_options(
         shell_sha256,
         shell_version: env!("CARGO_PKG_VERSION").to_string(),
         shell_commit: env!("WAVICAL_GIT_COMMIT").to_string(),
-        mode: manifest.mode.clone(),
+        mode: manifest_mode.to_string(),
         app_user_model_id: Some(config.app_user_model_id()),
         window_title: Some(config.window_title().to_string()),
         window_width: Some(config.window_width()),

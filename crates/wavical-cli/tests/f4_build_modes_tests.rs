@@ -291,8 +291,9 @@ fn f4_open_safe_and_ultra_safe_builds_write_manifest_fields_and_shell_enforces()
         r#"mode="safe""#,
     );
 
-    // Tampered dist/wavical.allowlist.json -> shell refuses to start, exits non-zero, creates NO webview
-    let tampered_app_id = "f4-safe-tampered";
+    // Tampered dist/wavical.allowlist.json -> shell refuses to start, exits non-zero, creates NO webview.
+    // Packaged apps always use `appId` from `wavical-manifest.json` ("f4-safe-app"), ignoring `--app-id`.
+    let tampered_cli_app_id = "f4-safe-tampered";
     fs::write(
         safe_dist.join("wavical.allowlist.json"),
         br#"{"version":1,"scripts":["https://evil.example.com"]}"#,
@@ -300,7 +301,7 @@ fn f4_open_safe_and_ultra_safe_builds_write_manifest_fields_and_shell_enforces()
     .unwrap();
     let tampered_out = Command::new(prod_shell)
         .arg("--app-id")
-        .arg(tampered_app_id)
+        .arg(tampered_cli_app_id)
         .arg("--asset-root")
         .arg(&safe_dist)
         .arg("--single-instance")
@@ -316,20 +317,28 @@ fn f4_open_safe_and_ultra_safe_builds_write_manifest_fields_and_shell_enforces()
     assert!(
         !local_appdata
             .join("wavical")
-            .join(tampered_app_id)
+            .join("f4-safe-app")
             .join("EBWebView")
             .exists(),
         "tampered safe-mode app must not create a WebView2 data directory"
+    );
+    assert!(
+        !local_appdata
+            .join("Wavical")
+            .join("apps")
+            .join(tampered_cli_app_id)
+            .exists(),
+        "packaged app must ignore --app-id CLI override and log under manifest appId"
     );
     let tampered_log = fs::read_to_string(
         local_appdata
             .join("Wavical")
             .join("apps")
-            .join(tampered_app_id)
+            .join("f4-safe-app")
             .join("logs")
             .join("shell.log"),
     )
-    .expect("tampered shell must write refusal to shell.log");
+    .expect("tampered shell must write refusal to shell.log under manifest appId");
     assert!(
         tampered_log.contains("allowlist_integrity_refused"),
         "expected allowlist_integrity_refused in shell.log, got:\n{tampered_log}"

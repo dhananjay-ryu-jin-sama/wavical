@@ -321,35 +321,33 @@ pub fn configure_bundled_runtime_from_manifest(
         return Ok(false);
     }
 
-    let raw = std::fs::read_to_string(&manifest_path).map_err(|e| BackendError::IoError {
+    let raw = std::fs::read(&manifest_path).map_err(|e| BackendError::IoError {
         path: manifest_path.clone(),
         source: e,
     })?;
-    let manifest: serde_json::Value =
-        serde_json::from_str(&raw).map_err(|e| BackendError::VersionResolutionFailed {
+    let manifest = wavical_config::parse_wavical_manifest(&raw).map_err(|e| {
+        BackendError::VersionResolutionFailed {
             version: launch_cfg.version.clone(),
             message: format!("invalid wavical-manifest.json: {e}"),
-        })?;
+        }
+    })?;
 
-    let Some(runtime_obj) = manifest.get("runtime").and_then(|r| r.as_object()) else {
+    let Some(runtime_obj) = manifest.runtime else {
         return Ok(false);
     };
 
-    let mode = runtime_obj
-        .get("mode")
-        .and_then(|m| m.as_str())
-        .unwrap_or("");
-    if mode != "bundled" {
+    if runtime_obj.mode != "bundled" {
         return Ok(false);
     }
 
-    let exec_rel = runtime_obj
-        .get("executable")
-        .and_then(|e| e.as_str())
-        .ok_or_else(|| BackendError::VersionResolutionFailed {
-            version: launch_cfg.version.clone(),
-            message: "bundled runtime manifest missing 'executable' field".to_string(),
-        })?;
+    let exec_rel =
+        runtime_obj
+            .executable
+            .as_deref()
+            .ok_or_else(|| BackendError::VersionResolutionFailed {
+                version: launch_cfg.version.clone(),
+                message: "bundled runtime manifest missing 'executable' field".to_string(),
+            })?;
 
     // Reject path traversal, drive letters, UNC paths, or absolute paths
     if exec_rel.is_empty()
@@ -364,13 +362,14 @@ pub fn configure_bundled_runtime_from_manifest(
         });
     }
 
-    let expected_sha256 = runtime_obj
-        .get("sha256")
-        .and_then(|s| s.as_str())
-        .ok_or_else(|| BackendError::VersionResolutionFailed {
-            version: launch_cfg.version.clone(),
-            message: "bundled runtime manifest missing 'sha256' field".to_string(),
-        })?;
+    let expected_sha256 =
+        runtime_obj
+            .sha256
+            .as_deref()
+            .ok_or_else(|| BackendError::VersionResolutionFailed {
+                version: launch_cfg.version.clone(),
+                message: "bundled runtime manifest missing 'sha256' field".to_string(),
+            })?;
 
     let bundled_exe = asset_root.join(exec_rel);
     if !bundled_exe.is_file() {

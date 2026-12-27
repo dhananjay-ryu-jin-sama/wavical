@@ -2,12 +2,11 @@
 
 //! Backend build, dependency installation, exclusion filtering, and runtime bundling for `wavical build`.
 
-use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use wavical_config::BackendConfig;
+pub use wavical_config::{BackendBuildManifest, BackendConfig, RuntimeBuildManifest};
 use wavical_protocol::{
     APPROVED_RUNTIMES, RuntimeArch, find_approved_runtime, resolve_runtime_version,
 };
@@ -35,37 +34,6 @@ pub const DOCUMENTED_BUILD_EXCLUDES: &[&str] = &[
 ];
 
 const MAX_COPY_DEPTH: usize = 64;
-
-/// Backend section of `wavical-manifest.json`.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct BackendBuildManifest {
-    pub entry: String,
-    pub files: BTreeMap<String, String>,
-    pub install_scripts_allowed: bool,
-    #[serde(skip_serializing_if = "Vec::is_empty", default)]
-    pub skipped_install_scripts: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub install_scripts_note: Option<String>,
-}
-
-/// Runtime section of `wavical-manifest.json`.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct RuntimeBuildManifest {
-    pub mode: String,
-    pub runtime: String,
-    pub version: String,
-    pub arch: String,
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub executable: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub sha256: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub license: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub license_sha256: Option<String>,
-}
 
 /// Result of building the backend and optionally bundling the runtime.
 pub struct BackendBuildOutput {
