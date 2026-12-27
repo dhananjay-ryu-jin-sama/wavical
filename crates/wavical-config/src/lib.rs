@@ -857,6 +857,11 @@ pub enum ValidationError {
     #[error("appId must be alphanumeric (a-z, 0-9, -, _), got '{0}'")]
     InvalidAppId(String),
 
+    #[error(
+        "appId '{0}' is reserved because it collides with a shared folder under %LOCALAPPDATA%\\Wavical (models, runtimes, engine, apps, cache)"
+    )]
+    ReservedAppId(String),
+
     #[error("invalid file association extension: {0}")]
     InvalidFileAssociation(String),
 
@@ -904,6 +909,17 @@ impl ValidationError {
     }
 }
 
+/// Reserved shared folder names directly under `%LOCALAPPDATA%\Wavical` that cannot be used as an `appId`.
+pub const RESERVED_APP_IDS: &[&str] = &["models", "runtimes", "engine", "apps", "cache"];
+
+/// Check whether an `appId` collides (case-insensitively) with a reserved shared Wavical data folder.
+#[must_use]
+pub fn is_reserved_app_id(id: &str) -> bool {
+    RESERVED_APP_IDS
+        .iter()
+        .any(|reserved| id.eq_ignore_ascii_case(reserved))
+}
+
 /// Validate that an appId contains only alphanumeric characters, hyphens, and underscores.
 pub fn is_valid_app_id(id: &str) -> bool {
     if id.is_empty() {
@@ -918,13 +934,16 @@ pub const MAX_APP_ID_LEN: usize = 64;
 
 /// Validate `app_id` for filesystem directory construction:
 /// reuses [`is_valid_app_id`] (no traversal, slashes, or dots), bounds length to 64 chars,
-/// and rejects Windows reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1..9`, `LPT1..9`).
+/// rejects Windows reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1..9`, `LPT1..9`),
+/// and rejects reserved shared `%LOCALAPPDATA%\Wavical` folder names (`models`, `runtimes`,
+/// `engine`, `apps`, `cache`, case-insensitive).
 #[must_use]
 pub fn is_safe_app_id_for_path(app_id: &str) -> bool {
     !app_id.is_empty()
         && app_id.len() <= MAX_APP_ID_LEN
         && is_valid_app_id(app_id)
         && !wavical_ipc::ai::is_reserved_name(app_id)
+        && !is_reserved_app_id(app_id)
 }
 
 /// Build `<local_appdata>/Wavical/apps/<appId>/logs/shell.log` from a validated `app_id`.
@@ -1010,6 +1029,10 @@ pub fn parse_config_json(json_str: &str) -> Result<AppConfig, ValidationError> {
 
     if !is_valid_app_id(&config.app_id) {
         return Err(ValidationError::InvalidAppId(config.app_id.clone()));
+    }
+
+    if is_reserved_app_id(&config.app_id) {
+        return Err(ValidationError::ReservedAppId(config.app_id.clone()));
     }
 
     if let Some(ref caps) = config.capabilities {
@@ -2264,6 +2287,46 @@ mod tests {
         match err {
             ValidationError::InvalidAppId(id) => assert_eq!(id, "My App!"),
             other => panic!("Expected InvalidAppId, got: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn test_reserved_shared_folder_app_ids_rejected_case_insensitively() {
+        for reserved in [
+            "models", "MODELS", "Models", "runtimes", "RUNTIMES", "Runtimes", "engine", "ENGINE",
+            "Engine", "apps", "APPS", "Apps", "cache", "CACHE", "Cache",
+        ] {
+            let json = format!(r#"{{"appId": "{reserved}"}}"#);
+            let err = parse_config_json(&json).unwrap_err();
+            assert_eq!(
+                err,
+                ValidationError::ReservedAppId(reserved.to_string()),
+                "reserved appId '{reserved}' must be rejected"
+            );
+            assert!(
+                !is_safe_app_id_for_path(reserved),
+                "is_safe_app_id_for_path must reject '{reserved}'"
+            );
+            assert!(
+                app_log_file_path(Path::new(r"C:\Users\demo\AppData\Local"), reserved).is_none(),
+                "app_log_file_path must return None for '{reserved}'"
+            );
+        }
+
+        // Non-colliding names remain valid
+        for ok in [
+            "my-models",
+            "app-engine",
+            "apps2",
+            "runtimes-ui",
+            "cache_v1",
+        ] {
+            let json = format!(r#"{{"appId": "{ok}"}}"#);
+            assert!(
+                parse_config_json(&json).is_ok(),
+                "non-colliding appId '{ok}' should be accepted"
+            );
+            assert!(is_safe_app_id_for_path(ok));
         }
     }
 

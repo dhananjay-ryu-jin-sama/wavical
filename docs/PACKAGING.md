@@ -14,11 +14,12 @@ Run `wavical build --allow-open`, `wavical build-safe`, or `wavical build-ultra-
 | `wavical package --unsigned` | Same outputs without Authenticode signing, labelled `-UNSIGNED` in filenames and manifest |
 | `wavical package --portable-only` | Skips NSIS installer generation and produces only the portable zip + update payload |
 | `wavical package --bundle-runtime` | Bundles the pinned managed Node.js runtime into `versions/<version>/runtime/` |
-| `wavical package --offline-webview2 <exe>` | Embeds the Microsoft WebView2 Standalone x64 installer into the NSIS setup |
+| `wavical package --offline-webview2` | Embeds the Microsoft WebView2 Standalone x64 installer into the NSIS setup |
+| `wavical package --previous-launcher-version <N>` | Compares `<N>` against `CURRENT_LAUNCHER_VERSION` to bundle the launcher in `update/<version>.zip` when bumped (pass on clean checkouts / CI where `out/staging` does not exist) |
 | `wavical sign <file>` | Signs a single executable/installer via `signtool.exe` with RFC 3161 SHA-256 timestamping |
 | `wavical verify-signature <file>` | Verifies Authenticode signature and prints signer, thumbprint, and timestamp |
 
-`wavical package` refuses if `dist/wavical-manifest.json` is missing, has no `mode`, or contains any dev/test-hook shell binary. A warning is emitted if the staged package exceeds **100 MB** (excluding AI models, which are never packaged).
+`wavical package` refuses if `dist/wavical-manifest.json` is missing, has no `mode`, or contains any dev/test-hook shell binary. A warning is emitted if the staged package exceeds **100 MB** (excluding AI models, which are never packaged) or if `out/staging` is absent and `--previous-launcher-version` is omitted (clean checkout / CI). Reserved shared `%LOCALAPPDATA%\Wavical` folder names (`models`, `runtimes`, `engine`, `apps`, `cache`, case-insensitive) are rejected as `appId` values by both the config validator and the NSIS uninstaller.
 
 ---
 
@@ -64,7 +65,7 @@ Per-user installs land in `%LOCALAPPDATA%\Programs\<appId>\` (paths over **200 c
 
 ## 4. WebView2 Runtime
 
-- Installer checks the standard WebView2 registry keys (`{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}` in HKLM WOW6432Node, HKLM, and HKCU).
+- Installer checks the standard WebView2 registry keys (`{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}` in HKLM WOW6432Node, HKLM, and HKCU), treating missing keys, empty `pv`, and `pv == "0.0.0.0"` as not installed.
 - **Online installer:** If missing, prompts the user before downloading Microsoft's Evergreen Bootstrapper (`https://go.microsoft.com/fwlink/p/?LinkId=2124703`) over TLS 1.2+ and verifies its Authenticode signature before execution: `Get-AuthenticodeSignature` must return `Status -eq 'Valid'` with a non-null `SignerCertificate`, and parsing `SignerCertificate.SubjectName.Format($true)` into individual X.500 RDN lines must yield **exactly one** `CN=` entry equal (case-sensitively, `-ceq`) to `CN=Microsoft Corporation` (no substring match on the raw Subject string).
 - **Offline installer (`--offline-webview2`):** Embeds Microsoft's Evergreen Standalone x64 installer and prompts before running it (or requires `/INSTALL_WEBVIEW2=1` in silent mode).
 
@@ -107,7 +108,7 @@ Uninstall closes running `<appId>-shell.exe` and `<AppName>.exe` processes (prom
 
 ## 8. Combined Phase 5 Manual Checklist (Windows VM)
 
-Run on a clean Windows 10/11 VM with MSVC Build Tools, NSIS (`makensis.exe` + `WinShell.dll`), and `signtool.exe`:
+Run on a clean Windows 10/11 VM with MSVC Build Tools, standard NSIS (`makensis.exe` with built-in `Win\COM.nsh`, `Win\Propkey.nsh`, and `System` plugin — no third-party NSIS plugins required), and `signtool.exe`:
 
 - [ ] Build release binaries (`cargo build --release -p wavical-cli -p wavical-launcher -p wavical-shell`).
 - [ ] Run full Rust verification (`cargo fmt --all --check`, `cargo clippy --workspace -- -D warnings`, `cargo test --workspace`, `cargo test -p wavical-audit -- --include-ignored`).

@@ -10,6 +10,11 @@ on:
         required: true
         type: boolean
         default: true
+      previous_launcher_version:
+        description: "Previously shipped launcher version (passed to wavical package --previous-launcher-version)"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -122,7 +127,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          cargo build --release --locked -p wavical-cli -p wavical-shell
+          cargo build --release --locked -p wavical-cli -p wavical-shell -p wavical-launcher
           if ($LASTEXITCODE -ne 0) { throw "release build failed" }
           cargo build --release --locked -p wavical-shell --bin wavical-shell-dev --features dev-shell,test-hooks --target-dir target/dev-shell-test-hooks
           if ($LASTEXITCODE -ne 0) { throw "test-hooks dev shell build failed" }
@@ -131,6 +136,8 @@ jobs:
 
       - name: Pack npm tarball, verify tarball (offline + real-network E2E), and smoke-install into temp project
         shell: pwsh
+        env:
+          PREVIOUS_LAUNCHER_VERSION: ${{ inputs.previous_launcher_version || vars.PREVIOUS_LAUNCHER_VERSION || '1' }}
         run: |
           $ErrorActionPreference = "Stop"
           $baseVersion = "${{ steps.meta.outputs.base_version }}"
@@ -146,6 +153,9 @@ jobs:
           if (Test-Path $smokeDir) { Remove-Item -Recurse -Force $smokeDir }
           New-Item -ItemType Directory -Force -Path $smokeDir | Out-Null
           $tgzFull = (Resolve-Path $tgzName).Path
+          $refAppSrc = (Resolve-Path "tests/fixtures/reference-app").Path
+          $refAppCopy = Join-Path $smokeDir "ref-app"
+          Copy-Item -Recurse -Path $refAppSrc -Destination $refAppCopy
           Push-Location $smokeDir
           try {
             npm init -y | Out-Null
@@ -155,6 +165,17 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "npx wavical --version failed" }
             npx wavical --help | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "npx wavical --help failed" }
+            Push-Location $refAppCopy
+            try {
+              npx --prefix $smokeDir wavical build-safe
+              if ($LASTEXITCODE -ne 0) { throw "npx wavical build-safe failed" }
+              npx --prefix $smokeDir wavical package --unsigned --previous-launcher-version $env:PREVIOUS_LAUNCHER_VERSION
+              if ($LASTEXITCODE -ne 0) { throw "npx wavical package --unsigned failed" }
+              $setupExe = Get-ChildItem -Path (Join-Path $refAppCopy "out") -Filter "*-setup-UNSIGNED.exe" | Select-Object -First 1
+              if (-not $setupExe) { throw "Missing *-setup-UNSIGNED.exe in reference app out/" }
+            } finally {
+              Pop-Location
+            }
           } finally {
             Pop-Location
             Remove-Item -Recurse -Force $smokeDir -ErrorAction SilentlyContinue
@@ -176,6 +197,7 @@ jobs:
           Copy-Item "target/release/wavical.exe" $stageDir
           Copy-Item "target/release/wca.exe" $stageDir
           Copy-Item "target/release/wavical-shell.exe" $stageDir
+          Copy-Item "target/release/wavical-launcher.exe" $stageDir
 
           $archiveName = "wavical-v$version-windows-x86_64.zip"
           $archivePath = Join-Path $distDir $archiveName

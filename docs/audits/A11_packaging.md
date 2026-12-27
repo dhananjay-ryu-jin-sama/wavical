@@ -70,7 +70,7 @@
 
 ## 4. NOT RUN List (With Exact Commands)
 
-Run these on a clean Windows 10/11 VM with complete **Desktop development with C++** (MSVC `x64` CRT libs), **NSIS** (`makensis.exe` + `WinShell.dll`), and **`signtool.exe`**:
+Run these on a clean Windows 10/11 VM with complete **Desktop development with C++** (MSVC `x64` CRT libs), standard **NSIS** (`makensis.exe`, using built-in `Win\COM.nsh`/`Win\Propkey.nsh`/`System` plugin), and **`signtool.exe`**:
 
 1. **Build release binaries & run `wavical-cli` / `wavical-audit` tests (incl. `package_tests`):**
    ```powershell

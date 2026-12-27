@@ -114,7 +114,7 @@ export default {
     }
 
     $pkgFlags = @("--offline-webview2") # skipped if not needed; default uses --unsigned when -Unsigned
-    $pkgBaseArgs = @($projDir)
+    $pkgBaseArgs = @($projDir, "--previous-launcher-version", "1")
     if ($Unsigned) { $pkgBaseArgs += "--unsigned" }
 
     # Build & package 1.0.0

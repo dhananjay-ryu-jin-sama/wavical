@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use wavical_config::AppConfig;
+use wavical_config::{AppConfig, is_reserved_app_id};
 use wavical_ipc::build_association_keys;
 
 use crate::CliError;
@@ -23,6 +23,203 @@ pub const WEBVIEW2_BOOTSTRAPPER_URL: &str = "https://go.microsoft.com/fwlink/p/?
 
 /// Official Microsoft WebView2 Evergreen Standalone x64 fwlink URL (WP1).
 pub const WEBVIEW2_STANDALONE_X64_URL: &str = "https://go.microsoft.com/fwlink/?linkid=2124701";
+
+/// Built-in NSIS macro to stamp `PKEY_AppUserModel_ID` on an existing `.lnk` shortcut using only
+/// NSIS's built-in `Win\COM.nsh`, `Win\Propkey.nsh`, `LogicLib.nsh`, and `System` plugin.
+///
+/// Preserves registers `$0`..`$7`, unconditionally frees allocated memory and releases every
+/// COM interface (`IShellLink`, `IPersistFile`, `IPropertyStore`), and calls `Abort` if any
+/// COM or allocation step fails.
+pub const SET_LNK_AUMI_MACRO: &str = r#"Var _AumiShortcut
+Var _AumiId
+
+!macro SetLnkAppUserModelId shortcut aumid
+  StrCpy $_AumiShortcut "${shortcut}"
+  StrCpy $_AumiId "${aumid}"
+
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  Push $5
+  Push $6
+  Push $7
+
+  StrCpy $0 0 ; IShellLink*
+  StrCpy $1 0 ; IPersistFile*
+  StrCpy $2 0 ; IPropertyStore*
+  StrCpy $3 0 ; BSTR
+  StrCpy $4 0 ; PROPERTYKEY*
+  StrCpy $5 0 ; PROPVARIANT*
+  StrCpy $6 "" ; HRESULT
+  StrCpy $7 "" ; failure reason (empty = success)
+
+  !insertmacro ComHlpr_CreateInProcInstance ${CLSID_ShellLink} ${IID_IShellLink} r0 .r6
+  ${If} $6 != "0"
+  ${OrIf} $0 P= 0
+    StrCpy $7 "CoCreateInstance(CLSID_ShellLink) failed (hr=$6)"
+  ${Else}
+    ${IUnknown::QueryInterface} $0 '("${IID_IPersistFile}",.r1).r6'
+    ${If} $6 != "0"
+    ${OrIf} $1 P= 0
+      StrCpy $7 "QueryInterface(IID_IPersistFile) failed (hr=$6)"
+    ${Else}
+      Push $_AumiShortcut
+      ${IPersistFile::Load} $1 '(s,${STGM_READWRITE}).r6'
+      ${If} $6 != "0"
+        StrCpy $7 "IPersistFile::Load failed (hr=$6)"
+      ${Else}
+        ${IUnknown::QueryInterface} $0 '("${IID_IPropertyStore}",.r2).r6'
+        ${If} $6 != "0"
+        ${OrIf} $2 P= 0
+          StrCpy $7 "QueryInterface(IID_IPropertyStore) failed (hr=$6)"
+        ${Else}
+          Push $_AumiId
+          System::Call 'Oleaut32::SysAllocString(ws) p.r3'
+          ${If} $3 P= 0
+            StrCpy $7 "SysAllocString failed"
+          ${Else}
+            System::Call '*${SYSSTRUCT_PROPERTYKEY}(${PKEY_AppUserModel_ID})p.r4'
+            ${If} $4 P= 0
+              StrCpy $7 "PROPERTYKEY allocation failed"
+            ${Else}
+              System::Call '*${SYSSTRUCT_PROPVARIANT}(${VT_BSTR},,&i${NSIS_PTR_SIZE} $3)p.r5'
+              ${If} $5 P= 0
+                StrCpy $7 "PROPVARIANT allocation failed"
+              ${Else}
+                ${IPropertyStore::SetValue} $2 '($4,$5).r6'
+                ${If} $6 != "0"
+                  StrCpy $7 "IPropertyStore::SetValue failed (hr=$6)"
+                ${Else}
+                  ${IPropertyStore::Commit} $2 '.r6'
+                  ${If} $6 != "0"
+                    StrCpy $7 "IPropertyStore::Commit failed (hr=$6)"
+                  ${Else}
+                    Push $_AumiShortcut
+                    ${IPersistFile::Save} $1 '(s,1).r6'
+                    ${If} $6 != "0"
+                      StrCpy $7 "IPersistFile::Save failed (hr=$6)"
+                    ${EndIf}
+                  ${EndIf}
+                ${EndIf}
+              ${EndIf}
+            ${EndIf}
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+
+  ${If} $5 P<> 0
+    System::Free $5
+  ${EndIf}
+  ${If} $4 P<> 0
+    System::Free $4
+  ${EndIf}
+  ${If} $3 P<> 0
+    System::Call 'Oleaut32::SysFreeString(p r3)'
+  ${EndIf}
+  !insertmacro ComHlpr_SafeRelease $2
+  !insertmacro ComHlpr_SafeRelease $1
+  !insertmacro ComHlpr_SafeRelease $0
+
+  ${If} $7 != ""
+    DetailPrint "Failed to set AppUserModelID on $_AumiShortcut: $7"
+    Pop $7
+    Pop $6
+    Pop $5
+    Pop $4
+    Pop $3
+    Pop $2
+    Pop $1
+    Pop $0
+    Abort "Failed to set AppUserModelID on shortcut."
+  ${EndIf}
+
+  Pop $7
+  Pop $6
+  Pop $5
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+!macroend"#;
+
+/// Built-in NSIS macro wrapping `ExecWait` so ONLY exit code `0` (with no spawn error) passes.
+/// Negative HRESULTs (e.g. `0x80070005` = `-2147024891`), positive non-zero exit codes, and
+/// launch failures all `Abort`.
+pub const WEBVIEW2_EXECWAIT_CHECK_MACRO: &str = r#"!macro RunCheckedExecWait cmdline errprefix
+  ClearErrors
+  StrCpy $1 "error"
+  ExecWait `${cmdline}` $1
+  ${If} ${Errors}
+  ${OrIf} $1 != "0"
+    Abort "${errprefix} (exit code $1)."
+  ${EndIf}
+!macroend"#;
+
+/// Built-in NSIS macro wrapping `nsExec::ExecToStack`: pops BOTH exit code and output, checks
+/// strictly with `StrCmp $1 "0"` (so `"error"` when a binary cannot start is never treated as 0),
+/// and `Abort`s on any non-zero or `"error"`/`"timeout"` result.
+pub const NSEXEC_CHECK_MACRO: &str = r#"!macro RunCheckedNsExec cmdline errprefix
+  !define _nsexec_lbl "_nsexec_ok_${__LINE__}"
+  nsExec::ExecToStack `${cmdline}`
+  Pop $1
+  Pop $2
+  StrCmp $1 "0" ${_nsexec_lbl}
+    Abort "${errprefix} (code $1)."
+  ${_nsexec_lbl}:
+  !undef _nsexec_lbl
+!macroend"#;
+
+/// Built-in NSIS `CheckWebView2` function checking HKLM (WOW6432Node), HKLM (native), and HKCU
+/// for the WebView2 Runtime client GUID (`{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}` by default).
+///
+/// Per Microsoft's WebView2 distribution docs, a missing key, empty `pv`, or `pv == "0.0.0.0"`
+/// means the WebView2 Runtime is NOT installed and later hives must still be checked.
+pub const CHECK_WEBVIEW2_FUNCTION: &str = r#"!ifndef WV2_CLIENT_GUID
+  !define WV2_CLIENT_GUID "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+!endif
+
+Function CheckWebView2
+  ReadRegStr $0 HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\${WV2_CLIENT_GUID}" "pv"
+  ${If} $0 != ""
+  ${AndIf} $0 != "0.0.0.0"
+    Push "1"
+    Return
+  ${EndIf}
+  ReadRegStr $0 HKLM "SOFTWARE\Microsoft\EdgeUpdate\Clients\${WV2_CLIENT_GUID}" "pv"
+  ${If} $0 != ""
+  ${AndIf} $0 != "0.0.0.0"
+    Push "1"
+    Return
+  ${EndIf}
+  ReadRegStr $0 HKCU "Software\Microsoft\EdgeUpdate\Clients\${WV2_CLIENT_GUID}" "pv"
+  ${If} $0 != ""
+  ${AndIf} $0 != "0.0.0.0"
+    Push "1"
+    Return
+  ${EndIf}
+  Push "0"
+FunctionEnd"#;
+
+/// Uninstaller runtime guard refusing to recursively delete any reserved shared folder under
+/// `%LOCALAPPDATA%\Wavical` (`models`, `runtimes`, `engine`, `apps`, `cache`, case-insensitive)
+/// or an empty `appId`.
+pub const UNINSTALL_RESERVED_APP_ID_GUARD_MACRO: &str = r#"!macro GuardUninstallAppId appid
+  StrCpy $0 "${appid}"
+  ${If} $0 == ""
+  ${OrIf} $0 == "models"
+  ${OrIf} $0 == "runtimes"
+  ${OrIf} $0 == "engine"
+  ${OrIf} $0 == "apps"
+  ${OrIf} $0 == "cache"
+    DetailPrint "Refusing to remove reserved shared Wavical folder '$0'."
+    Abort "Refusing to remove reserved shared Wavical directory '$0'."
+  ${EndIf}
+!macroend"#;
 
 /// Parameters for generating an NSIS `.nsi` installer script from `out/staging/`.
 #[derive(Debug, Clone)]
@@ -100,6 +297,13 @@ pub fn build_nsis_params(
 
 /// Generate the complete NSIS `.nsi` script implementing WP4 requirements.
 pub fn generate_nsis_script(params: &NsisScriptParams) -> Result<String, CliError> {
+    if params.app_id.trim().is_empty() || is_reserved_app_id(&params.app_id) {
+        return Err(CliError::SecurityError(format!(
+            "appId '{}' is reserved and cannot be used for NSIS installation/uninstall paths",
+            params.app_id
+        )));
+    }
+
     let app_id = sanitize_nsis_string("appId", &params.app_id)?;
     let app_name = sanitize_nsis_string("app.name", &params.app_name)?;
     let version = sanitize_nsis_string("app.version", &params.version)?;
@@ -163,22 +367,21 @@ pub fn generate_nsis_script(params: &NsisScriptParams) -> Result<String, CliErro
                 r#"  Call CheckWebView2
   Pop $0
   StrCmp $0 "1" wv2_done
-    IfSilent 0 wv2_ask_offline
+    ${{If}} ${{Silent}}
       ${{GetParameters}} $R0
       ${{GetOptions}} $R0 "/INSTALL_WEBVIEW2=" $R1
       StrCmp $R1 "1" wv2_run_offline
         DetailPrint "WebView2 Runtime is missing; pass /INSTALL_WEBVIEW2=1 to install it silently."
         Abort "WebView2 Runtime is missing."
-    wv2_ask_offline:
+    ${{Else}}
       MessageBox MB_YESNO|MB_ICONINFORMATION "{app_name} requires the Microsoft Edge WebView2 Runtime. Install the bundled Microsoft WebView2 Runtime now?" IDYES wv2_run_offline
       Abort "WebView2 Runtime installation declined."
+    ${{EndIf}}
     wv2_run_offline:
       InitPluginsDir
       SetOutPath "$PLUGINSDIR"
       File "/oname=MicrosoftEdgeWebView2RuntimeInstallerX64.exe" "{escaped}"
-      ExecWait '"$PLUGINSDIR\MicrosoftEdgeWebView2RuntimeInstallerX64.exe" /silent /install' $1
-      IntCmp $1 0 wv2_done wv2_done
-        Abort "WebView2 Runtime installer failed with exit code $1."
+      !insertmacro RunCheckedExecWait '"$PLUGINSDIR\MicrosoftEdgeWebView2RuntimeInstallerX64.exe" /silent /install' "WebView2 Runtime installer failed"
   wv2_done:"#
             )
         }
@@ -186,26 +389,21 @@ pub fn generate_nsis_script(params: &NsisScriptParams) -> Result<String, CliErro
             r#"  Call CheckWebView2
   Pop $0
   StrCmp $0 "1" wv2_done
-    IfSilent 0 wv2_ask_online
+    ${{If}} ${{Silent}}
       ${{GetParameters}} $R0
       ${{GetOptions}} $R0 "/INSTALL_WEBVIEW2=" $R1
       StrCmp $R1 "1" wv2_run_online
         DetailPrint "WebView2 Runtime is missing; pass /INSTALL_WEBVIEW2=1 to download and install from Microsoft."
         Abort "WebView2 Runtime is missing."
-    wv2_ask_online:
+    ${{Else}}
       MessageBox MB_YESNO|MB_ICONINFORMATION "{app_name} requires the Microsoft Edge WebView2 Runtime. Download and verify it from Microsoft ({WEBVIEW2_BOOTSTRAPPER_URL}) now?" IDYES wv2_run_online
       Abort "WebView2 Runtime installation declined."
+    ${{EndIf}}
     wv2_run_online:
       InitPluginsDir
       ; Verify Authenticode Status == 'Valid' and exact single Subject CN == 'Microsoft Corporation'
-      nsExec::ExecToStack `powershell -NoProfile -ExecutionPolicy Bypass -Command "$$ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -UseBasicParsing -Uri '{WEBVIEW2_BOOTSTRAPPER_URL}' -OutFile '$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe'; $$sig = Get-AuthenticodeSignature '$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe'; if ($$sig.Status -ne 'Valid' -or $$null -eq $$sig.SignerCertificate) {{ exit 99 }}; $$cns = @($$sig.SignerCertificate.SubjectName.Format($$true) -split '\r?\n' | ForEach-Object {{ $$_.Trim() }} | Where-Object {{ $$_ -clike 'CN=*' }}); if ($$cns.Count -ne 1 -or $$cns[0] -cne 'CN=Microsoft Corporation') {{ exit 99 }}"`
-      Pop $1
-      IntCmp $1 0 wv2_exec_online
-        Abort "Failed to download or verify Microsoft WebView2 bootstrapper (code $1)."
-    wv2_exec_online:
-      ExecWait '"$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe" /silent /install' $2
-      IntCmp $2 0 wv2_done wv2_done
-        Abort "WebView2 Runtime bootstrapper failed with exit code $2."
+      !insertmacro RunCheckedNsExec `powershell -NoProfile -ExecutionPolicy Bypass -Command "$$ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -UseBasicParsing -Uri '{WEBVIEW2_BOOTSTRAPPER_URL}' -OutFile '$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe'; $$sig = Get-AuthenticodeSignature '$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe'; if ($$sig.Status -ne 'Valid' -or $$null -eq $$sig.SignerCertificate) {{ exit 99 }}; $$cns = @($$sig.SignerCertificate.SubjectName.Format($$true) -split '\r?\n' | ForEach-Object {{ $$_.Trim() }} | Where-Object {{ $$_ -clike 'CN=*' }}); if ($$cns.Count -ne 1 -or $$cns[0] -cne 'CN=Microsoft Corporation') {{ exit 99 }}"` "Failed to download or verify Microsoft WebView2 bootstrapper"
+      !insertmacro RunCheckedExecWait '"$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe" /silent /install' "WebView2 Runtime bootstrapper failed"
   wv2_done:"#
         ),
     };
@@ -217,6 +415,8 @@ Unicode true
 !include "FileFunc.nsh"
 !include "nsDialogs.nsh"
 !include "LogicLib.nsh"
+!include "Win\COM.nsh"
+!include "Win\Propkey.nsh"
 
 Name "{app_name}"
 OutFile "{out_file}"
@@ -244,6 +444,14 @@ VIAddVersionKey "ProductVersion" "{version}"
 Var RemoveAppDataCheckbox
 Var RemoveAppDataState
 
+{SET_LNK_AUMI_MACRO}
+
+{WEBVIEW2_EXECWAIT_CHECK_MACRO}
+
+{NSEXEC_CHECK_MACRO}
+
+{UNINSTALL_RESERVED_APP_ID_GUARD_MACRO}
+
 UninstPage custom un.DataConfirmPage un.DataConfirmPageLeave
 !insertmacro MUI_UNPAGE_INSTFILES
 
@@ -256,40 +464,30 @@ Function .onVerifyInstDir
   ok_len:
 FunctionEnd
 
-Function CheckWebView2
-  ReadRegStr $0 HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}}" "pv"
-  StrCmp $0 "" +2
-    Push "1"
-    Return
-  ReadRegStr $0 HKLM "SOFTWARE\Microsoft\EdgeUpdate\Clients\{{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}}" "pv"
-  StrCmp $0 "" +2
-    Push "1"
-    Return
-  ReadRegStr $0 HKCU "Software\Microsoft\EdgeUpdate\Clients\{{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}}" "pv"
-  StrCmp $0 "" +2
-    Push "1"
-    Return
-  Push "0"
-FunctionEnd
+{CHECK_WEBVIEW2_FUNCTION}
 
 Function EnsureAppNotRunning
   nsExec::ExecToStack 'cmd /c tasklist /FI "IMAGENAME eq {shell_exe}" /NH | findstr /I "{shell_exe}"'
   Pop $0
-  IntCmp $0 0 app_running
+  Pop $1
+  StrCmp $0 "0" app_running
   nsExec::ExecToStack 'cmd /c tasklist /FI "IMAGENAME eq {launcher_exe}" /NH | findstr /I "{launcher_exe}"'
   Pop $0
-  IntCmp $0 0 app_running
+  Pop $1
+  StrCmp $0 "0" app_running
     Return
   app_running:
-    IfSilent silent_kill
+    ${{IfNot}} ${{Silent}}
       MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "{app_name} is currently running. Click OK to close it and continue, or Cancel to abort." IDOK do_kill
       Abort "Installation cancelled while application is running."
-    silent_kill:
+    ${{EndIf}}
     do_kill:
       nsExec::ExecToStack 'taskkill /IM "{shell_exe}" /T'
       Pop $1
+      Pop $2
       nsExec::ExecToStack 'taskkill /IM "{launcher_exe}" /T'
       Pop $1
+      Pop $2
       Sleep 1000
 FunctionEnd
 
@@ -305,8 +503,9 @@ Section "{app_name} (Required)" SecMain
 
   ; Detect upgrade over existing install (Task 7: preserve previous & user data)
   StrCpy $R2 "0"
-  IfFileExists "$INSTDIR\updater\current" 0 +2
+  ${{If}} ${{FileExists}} "$INSTDIR\updater\current"
     StrCpy $R2 "1"
+  ${{EndIf}}
 
   SetOutPath "$INSTDIR"
   File "{staging_dir}\{launcher_exe}"
@@ -320,15 +519,12 @@ Section "{app_name} (Required)" SecMain
     File "{staging_dir}\updater\current"
     Goto after_handoff
   do_upgrade_handoff:
-    nsExec::ExecToStack '"$INSTDIR\{launcher_exe}" --install-handoff "{version}"'
-    Pop $3
-    IntCmp $3 0 after_handoff
-      Abort "Installer upgrade handoff failed (exit code $3)."
+    !insertmacro RunCheckedNsExec '"$INSTDIR\{launcher_exe}" --install-handoff "{version}"' "Installer upgrade handoff failed"
   after_handoff:
 
   ; Start Menu shortcut with AppUserModelID
   CreateShortCut "$SMPROGRAMS\{app_name}.lnk" "$INSTDIR\{launcher_exe}" "" "$INSTDIR\{launcher_exe}" 0
-  WinShell::SetLnkAUMI "$SMPROGRAMS\{app_name}.lnk" "{aumid}"
+  !insertmacro SetLnkAppUserModelId "$SMPROGRAMS\{app_name}.lnk" "{aumid}"
 
   ; HKCU Uninstall entry
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{app_id}" "DisplayName" "{app_name}"
@@ -347,22 +543,24 @@ SectionEnd
 
 Section /o "Desktop Shortcut" SecDesktop
   CreateShortCut "$DESKTOP\{app_name}.lnk" "$INSTDIR\{launcher_exe}" "" "$INSTDIR\{launcher_exe}" 0
-  WinShell::SetLnkAUMI "$DESKTOP\{app_name}.lnk" "{aumid}"
+  !insertmacro SetLnkAppUserModelId "$DESKTOP\{app_name}.lnk" "{aumid}"
 SectionEnd
 
 Function .onInit
   ${{GetParameters}} $R0
   ${{GetOptions}} $R0 "/DESKTOP=" $R1
-  StrCmp $R1 "1" 0 +2
+  ${{If}} $R1 == "1"
     SectionSetFlags ${{SecDesktop}} ${{SF_SELECTED}}
+  ${{EndIf}}
 FunctionEnd
 
 Function un.onInit
   StrCpy $RemoveAppDataState "0"
   ${{GetParameters}} $R0
   ${{GetOptions}} $R0 "/REMOVE_DATA=" $R1
-  StrCmp $R1 "1" 0 +2
+  ${{If}} $R1 == "1"
     StrCpy $RemoveAppDataState "1"
+  ${{EndIf}}
 FunctionEnd
 
 Function un.DataConfirmPage
@@ -382,20 +580,25 @@ FunctionEnd
 Section "Uninstall"
   nsExec::ExecToStack 'cmd /c tasklist /FI "IMAGENAME eq {shell_exe}" /NH | findstr /I "{shell_exe}"'
   Pop $0
-  IntCmp $0 0 un_running
+  Pop $1
+  StrCmp $0 "0" un_running
   nsExec::ExecToStack 'cmd /c tasklist /FI "IMAGENAME eq {launcher_exe}" /NH | findstr /I "{launcher_exe}"'
   Pop $0
-  IntCmp $0 0 un_running
+  Pop $1
+  StrCmp $0 "0" un_running
     Goto un_clean
   un_running:
-    IfSilent un_kill
+    ${{IfNot}} ${{Silent}}
       MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "{app_name} is currently running. Click OK to close it and uninstall, or Cancel to abort." IDOK un_kill
       Abort "Uninstall cancelled while application is running."
+    ${{EndIf}}
     un_kill:
       nsExec::ExecToStack 'taskkill /IM "{shell_exe}" /T'
       Pop $1
+      Pop $2
       nsExec::ExecToStack 'taskkill /IM "{launcher_exe}" /T'
       Pop $1
+      Pop $2
       Sleep 1000
   un_clean:
 
@@ -408,10 +611,11 @@ Section "Uninstall"
 
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{app_id}"
 {assoc_uninstall}
-  StrCmp $RemoveAppDataState "1" 0 skip_data_rm
+  ${{If}} $RemoveAppDataState == "1"
+    !insertmacro GuardUninstallAppId "{app_id}"
     RMDir /r "$LOCALAPPDATA\Wavical\apps\{app_id}"
     RMDir /r "$LOCALAPPDATA\wavical\{app_id}"
-  skip_data_rm:
+  ${{EndIf}}
 SectionEnd
 "#
     );

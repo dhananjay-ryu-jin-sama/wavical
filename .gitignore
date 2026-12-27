@@ -3,6 +3,7 @@
 target/
 fuzz/target/
 **/*.rs.bk
+mutants.out/
 
 # Windows
 Thumbs.db

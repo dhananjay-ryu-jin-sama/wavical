@@ -85,7 +85,7 @@
 
 ### WP4 — NSIS Installer, Uninstaller, WebView2 & Upgrade Handoff
 - **Deliverables:**
-  - [crates/wavical-cli/src/nsis.rs](../../crates/wavical-cli/src/nsis.rs) (per-user `RequestExecutionLevel user`, `$LOCALAPPDATA\Programs\<appId>`, 200-char path limit, Start Menu `.lnk` + `WinShell::SetLnkAUMI`, optional Desktop shortcut `/o`, HKCU uninstall entry, HKCU-only file associations via `build_association_keys`, WebView2 check + user prompt + Authenticode verification, `--offline-webview2`, `/S` & `/REMOVE_DATA=1`, running-app check)
+  - [crates/wavical-cli/src/nsis.rs](../../crates/wavical-cli/src/nsis.rs) (per-user `RequestExecutionLevel user`, `$LOCALAPPDATA\Programs\<appId>`, 200-char path limit, Start Menu `.lnk` + built-in COM `SetLnkAppUserModelId`, optional Desktop shortcut `/o`, HKCU uninstall entry, HKCU-only file associations via `build_association_keys`, WebView2 check + user prompt + Authenticode verification, `--offline-webview2`, `/S` & `/REMOVE_DATA=1`, running-app check)
   - [crates/wavical-launcher/src/lib.rs](../../crates/wavical-launcher/src/lib.rs) & [main.rs](../../crates/wavical-launcher/src/main.rs) (`--install-handoff <version>` / `apply_installer_handoff`)
 - **Pass Cases:**
   - `cargo fmt --all --check` → exit `0`.
@@ -171,7 +171,7 @@
 
 1. **Fix MSVC C++ `x64` CRT on this machine (or use a clean Windows VM / GitHub Actions `windows-latest`):**
    - Open **Visual Studio Installer** → **Modify** → ensure **Desktop development with C++** is installed with **MSVC v143/v145 - VS C++ x64/x86 build tools** and **Windows 11 SDK** (provides `link.exe`, `msvcrt.lib`, and `legacy_stdio_definitions.lib`).
-   - Install **NSIS** (`winget install NSIS.NSIS`) and `WinShell.dll` (`Plugins\x86-unicode`) for `.lnk` `AppUserModelID`.
+   - Install **NSIS** (`winget install NSIS.NSIS`); `.lnk` `AppUserModelID` uses NSIS's built-in `Win\COM.nsh`, `Win\Propkey.nsh`, and `System` plugin with no external DLLs.
 2. **Run full Rust test & audit suite (from Developer PowerShell for VS):**
    ```powershell
    cargo fmt --all --check

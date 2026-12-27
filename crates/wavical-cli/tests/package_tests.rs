@@ -400,8 +400,18 @@ fn test_nsis_script_generation_enforces_wp4_rules() {
     assert!(nsi.contains(r#"InstallDir "$LOCALAPPDATA\Programs\demo-app""#));
     assert!(nsi.contains(&format!("IntCmp $0 {INSTALLER_MAX_PATH_LEN}")));
     assert!(
-        nsi.contains(r#"WinShell::SetLnkAUMI "$SMPROGRAMS\Demo App.lnk" "Acme-Corp.demo-app""#)
+        !nsi.contains("WinShell"),
+        "generated NSIS script must not depend on WinShell.dll"
     );
+    assert!(nsi.contains(r#"!include "Win\COM.nsh""#));
+    assert!(nsi.contains(r#"!include "Win\Propkey.nsh""#));
+    assert!(nsi.contains(
+        r#"!insertmacro SetLnkAppUserModelId "$SMPROGRAMS\Demo App.lnk" "Acme-Corp.demo-app""#
+    ));
+    assert!(nsi.contains(
+        r#"!insertmacro SetLnkAppUserModelId "$DESKTOP\Demo App.lnk" "Acme-Corp.demo-app""#
+    ));
+    assert!(nsi.contains(r#"!insertmacro GuardUninstallAppId "demo-app""#));
     assert!(nsi.contains(r#"Section /o "Desktop Shortcut" SecDesktop"#));
     assert!(nsi.contains(r#"WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\demo-app" "QuietUninstallString""#));
     assert!(nsi.contains(
@@ -427,6 +437,27 @@ fn test_nsis_script_generation_enforces_wp4_rules() {
     assert!(!nsi.contains("DeleteRegKey HKLM"));
     assert!(nsi.contains(r#"taskkill /IM "Demo App.exe" /T"#));
     assert!(nsi.contains(r#"taskkill /IM "demo-app-shell.exe" /T"#));
+    for line in nsi.lines() {
+        let code = line.split(';').next().unwrap_or("");
+        for tok in code.split_whitespace() {
+            assert!(
+                !(tok.starts_with('+')
+                    && tok.len() >= 2
+                    && tok[1..].chars().all(|c| c.is_ascii_digit())),
+                "NSIS script must not use relative jump token '{tok}' in line: {line}"
+            );
+        }
+    }
+
+    // Reserved shared %LOCALAPPDATA%\Wavical folder names must be refused by generate_nsis_script
+    for reserved in ["models", "RUNTIMES", "Engine", "apps", "Cache"] {
+        let mut bad = params.clone();
+        bad.app_id = reserved.to_string();
+        assert!(
+            generate_nsis_script(&bad).is_err(),
+            "generate_nsis_script must refuse reserved appId '{reserved}'"
+        );
+    }
 
     // Signed mode must include !uninstfinalize before setup is finalized
     let mut signed_params = params;
@@ -838,4 +869,460 @@ fn test_launcher_in_update_payload_and_end_to_end_self_update() {
     assert!(!installed_launcher.with_extension("exe.old").exists());
     assert!(updater_dir.join("versions").join("1.2.3").is_dir());
     assert!(updater_dir.join("versions").join("1.2.4").is_dir());
+}
+
+#[cfg(windows)]
+mod nsis_runtime_tests {
+    use super::*;
+    use std::process::Command;
+    use wavical_cli::nsis::{
+        CHECK_WEBVIEW2_FUNCTION, NSEXEC_CHECK_MACRO, SET_LNK_AUMI_MACRO,
+        UNINSTALL_RESERVED_APP_ID_GUARD_MACRO, WEBVIEW2_EXECWAIT_CHECK_MACRO, find_makensis,
+    };
+
+    fn compile_and_run_nsis(
+        dir: &Path,
+        name: &str,
+        nsi_source: &str,
+        extra_makensis_args: &[&str],
+    ) -> std::process::ExitStatus {
+        let makensis = find_makensis()
+            .expect("NSIS makensis.exe must be installed on Windows to run NSIS runtime tests");
+        let nsi_path = dir.join(format!("{name}.nsi"));
+        let out_exe = dir.join(format!("{name}.exe"));
+        fs::write(&nsi_path, nsi_source).expect("write test .nsi");
+
+        let mut cmd = Command::new(&makensis);
+        cmd.arg("/V2");
+        for arg in extra_makensis_args {
+            cmd.arg(arg);
+        }
+        cmd.arg(&nsi_path);
+        let out = cmd.output().expect("invoke makensis");
+        assert!(
+            out.status.success(),
+            "makensis failed for {name}:\nstdout: {}\nstderr: {}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            out_exe.is_file(),
+            "expected compiled NSIS exe at {out_exe:?}"
+        );
+
+        Command::new(&out_exe)
+            .arg("/S")
+            .status()
+            .expect("run compiled NSIS test exe")
+    }
+
+    #[test]
+    fn test_nsis_runtime_set_lnk_aumi_readback_register_preservation_and_failure() {
+        let dir = tempdir().unwrap();
+        let cfg = wavical_config::parse_config_json(
+            r#"{
+              "appId": "aumi-demo",
+              "app": {
+                "name": "AUMI Demo",
+                "version": "1.0.0",
+                "publisher": "Acme Corp",
+                "appUserModelId": "AcmeCorp.AumiDemo"
+              }
+            }"#,
+        )
+        .expect("valid config");
+        let expected_aumid = cfg.app_user_model_id();
+        assert_eq!(expected_aumid, "AcmeCorp.AumiDemo");
+
+        // 1. Success path: creates .lnk, preserves registers $0..$7, sets PKEY_AppUserModel_ID
+        let out_exe = dir.path().join("set_aumi_ok.exe");
+        let inst_dir = dir.path();
+        let ok_nsi = format!(
+            r#"Unicode true
+SilentInstall silent
+RequestExecutionLevel user
+!include "LogicLib.nsh"
+!include "Win\COM.nsh"
+!include "Win\Propkey.nsh"
+
+OutFile "{}"
+InstallDir "{}"
+
+{SET_LNK_AUMI_MACRO}
+
+Section
+  CreateShortCut "$INSTDIR\AumiDemo.lnk" "$SYSDIR\hostname.exe" "" "$SYSDIR\hostname.exe" 0
+
+  StrCpy $0 "R0_KEEP"
+  StrCpy $1 "R1_KEEP"
+  StrCpy $2 "R2_KEEP"
+  StrCpy $3 "R3_KEEP"
+  StrCpy $4 "R4_KEEP"
+  StrCpy $5 "R5_KEEP"
+  StrCpy $6 "R6_KEEP"
+  StrCpy $7 "R7_KEEP"
+
+  !insertmacro SetLnkAppUserModelId "$INSTDIR\AumiDemo.lnk" "{expected_aumid}"
+
+  FileOpen $9 "$INSTDIR\regs.txt" w
+  FileWrite $9 "$0|$1|$2|$3|$4|$5|$6|$7"
+  FileClose $9
+SectionEnd
+"#,
+            out_exe.display(),
+            inst_dir.display()
+        );
+        let status = compile_and_run_nsis(dir.path(), "set_aumi_ok", &ok_nsi, &[]);
+        assert!(
+            status.success(),
+            "SetLnkAppUserModelId success run must exit 0"
+        );
+
+        let regs = fs::read_to_string(dir.path().join("regs.txt")).expect("read regs.txt");
+        assert_eq!(
+            regs, "R0_KEEP|R1_KEEP|R2_KEEP|R3_KEEP|R4_KEEP|R5_KEEP|R6_KEEP|R7_KEEP",
+            "SetLnkAppUserModelId must preserve registers $0..$7"
+        );
+
+        // Read System.AppUserModel.ID back via Shell.Application ExtendedProperty
+        let ps = Command::new("powershell")
+            .env_remove("PSModulePath")
+            .env("LNK_DIR", dir.path())
+            .args([
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                "$s = New-Object -ComObject Shell.Application; $v = $s.Namespace($env:LNK_DIR).ParseName('AumiDemo.lnk').ExtendedProperty('System.AppUserModel.ID'); Write-Output $v",
+            ])
+            .output()
+            .expect("read System.AppUserModel.ID via Shell.Application");
+        assert!(
+            ps.status.success(),
+            "PowerShell ExtendedProperty read failed: {}",
+            String::from_utf8_lossy(&ps.stderr)
+        );
+        let readback = String::from_utf8_lossy(&ps.stdout).trim().to_string();
+        assert_eq!(
+            readback, expected_aumid,
+            "Shell.Application ExtendedProperty('System.AppUserModel.ID') must match config AUMID"
+        );
+
+        // 2. Failure path: missing .lnk -> IPersistFile::Load fails -> must release & Abort
+        let fail_exe = dir.path().join("set_aumi_fail.exe");
+        let fail_nsi = format!(
+            r#"Unicode true
+SilentInstall silent
+RequestExecutionLevel user
+!include "LogicLib.nsh"
+!include "Win\COM.nsh"
+!include "Win\Propkey.nsh"
+
+OutFile "{}"
+InstallDir "{}"
+
+{SET_LNK_AUMI_MACRO}
+
+Section
+  !insertmacro SetLnkAppUserModelId "$INSTDIR\does-not-exist.lnk" "{expected_aumid}"
+  FileOpen $9 "$INSTDIR\after_fail.txt" w
+  FileWrite $9 "SHOULD_NOT_REACH"
+  FileClose $9
+SectionEnd
+"#,
+            fail_exe.display(),
+            inst_dir.display()
+        );
+        let fail_status = compile_and_run_nsis(dir.path(), "set_aumi_fail", &fail_nsi, &[]);
+        assert!(
+            !fail_status.success(),
+            "SetLnkAppUserModelId on missing .lnk must Abort with non-zero exit code"
+        );
+        assert!(
+            !dir.path().join("after_fail.txt").exists(),
+            "installer must not continue past failed SetLnkAppUserModelId"
+        );
+    }
+
+    #[test]
+    fn test_nsis_runtime_execwait_rejects_failing_hresult() {
+        let dir = tempdir().unwrap();
+
+        // Failing negative HRESULT: 0x80070005 (E_ACCESSDENIED) == -2147024891
+        let fail_exe = dir.path().join("wv2_hresult_fail.exe");
+        let fail_nsi = format!(
+            r#"Unicode true
+SilentInstall silent
+RequestExecutionLevel user
+!include "LogicLib.nsh"
+
+OutFile "{}"
+InstallDir "{}"
+
+{WEBVIEW2_EXECWAIT_CHECK_MACRO}
+
+Section
+  !insertmacro RunCheckedExecWait 'cmd /c exit -2147024891' "WebView2 Runtime installer failed"
+  FileOpen $9 "$INSTDIR\passed_fail.txt" w
+  FileWrite $9 "BAD"
+  FileClose $9
+SectionEnd
+"#,
+            fail_exe.display(),
+            dir.path().display()
+        );
+        let status = compile_and_run_nsis(dir.path(), "wv2_hresult_fail", &fail_nsi, &[]);
+        assert!(
+            !status.success(),
+            "negative HRESULT (-2147024891 / 0x80070005) must Abort instead of passing"
+        );
+        assert!(!dir.path().join("passed_fail.txt").exists());
+
+        // Passing exit code 0
+        let ok_exe = dir.path().join("wv2_hresult_ok.exe");
+        let ok_nsi = format!(
+            r#"Unicode true
+SilentInstall silent
+RequestExecutionLevel user
+!include "LogicLib.nsh"
+
+OutFile "{}"
+InstallDir "{}"
+
+{WEBVIEW2_EXECWAIT_CHECK_MACRO}
+
+Section
+  !insertmacro RunCheckedExecWait 'cmd /c exit 0' "WebView2 Runtime installer failed"
+  FileOpen $9 "$INSTDIR\passed_ok.txt" w
+  FileWrite $9 "OK"
+  FileClose $9
+SectionEnd
+"#,
+            ok_exe.display(),
+            dir.path().display()
+        );
+        let ok_status = compile_and_run_nsis(dir.path(), "wv2_hresult_ok", &ok_nsi, &[]);
+        assert!(ok_status.success(), "exit code 0 must succeed");
+        assert_eq!(
+            fs::read_to_string(dir.path().join("passed_ok.txt")).unwrap(),
+            "OK"
+        );
+    }
+
+    #[test]
+    fn test_nsis_runtime_nsexec_missing_executable_and_stack_balance() {
+        let dir = tempdir().unwrap();
+
+        // 1. Missing executable returns "error" from nsExec::ExecToStack -> must Abort
+        let missing_exe = dir.path().join("nsexec_missing.exe");
+        let missing_nsi = format!(
+            r#"Unicode true
+SilentInstall silent
+RequestExecutionLevel user
+!include "LogicLib.nsh"
+
+OutFile "{}"
+InstallDir "{}"
+
+{NSEXEC_CHECK_MACRO}
+
+Section
+  !insertmacro RunCheckedNsExec '"$INSTDIR\missing-binary-99999.exe" --install-handoff "1.0.0"' "Installer upgrade handoff failed"
+  FileOpen $9 "$INSTDIR\reached_missing.txt" w
+  FileWrite $9 "BAD"
+  FileClose $9
+SectionEnd
+"#,
+            missing_exe.display(),
+            dir.path().display()
+        );
+        let status = compile_and_run_nsis(dir.path(), "nsexec_missing", &missing_nsi, &[]);
+        assert!(
+            !status.success(),
+            "nsExec::ExecToStack returning 'error' for missing executable must Abort"
+        );
+        assert!(!dir.path().join("reached_missing.txt").exists());
+
+        // 2. Succeeding nsExec::ExecToStack must pop BOTH exit code and output (leaving stack canary intact)
+        let stack_exe = dir.path().join("nsexec_stack.exe");
+        let stack_nsi = format!(
+            r#"Unicode true
+SilentInstall silent
+RequestExecutionLevel user
+!include "LogicLib.nsh"
+
+OutFile "{}"
+InstallDir "{}"
+
+{NSEXEC_CHECK_MACRO}
+
+Section
+  Push "STACK_CANARY_OK"
+  !insertmacro RunCheckedNsExec 'cmd /c echo hello-from-nsexec' "Command failed"
+  Pop $9
+  FileOpen $8 "$INSTDIR\canary.txt" w
+  FileWrite $8 "$9"
+  FileClose $8
+SectionEnd
+"#,
+            stack_exe.display(),
+            dir.path().display()
+        );
+        let ok_status = compile_and_run_nsis(dir.path(), "nsexec_stack", &stack_nsi, &[]);
+        assert!(
+            ok_status.success(),
+            "succeeding RunCheckedNsExec must exit 0"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.path().join("canary.txt")).unwrap(),
+            "STACK_CANARY_OK",
+            "RunCheckedNsExec must pop both exit code and stdout output from the stack"
+        );
+    }
+
+    #[test]
+    fn test_nsis_runtime_check_webview2_hkcu_only_missing_and_zero_pv() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        use windows_registry::CURRENT_USER;
+
+        let dir = tempdir().unwrap();
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let test_guid = format!("{{WAVICAL-WV2-TEST-{}-{nanos}}}", std::process::id());
+        let reg_subkey = format!(r"Software\Microsoft\EdgeUpdate\Clients\{test_guid}");
+
+        struct RegGuard(String);
+        impl Drop for RegGuard {
+            fn drop(&mut self) {
+                let _ = CURRENT_USER.remove_tree(&self.0);
+            }
+        }
+        let _guard = RegGuard(reg_subkey.clone());
+        let _ = CURRENT_USER.remove_tree(&reg_subkey);
+
+        let check_exe = dir.path().join("check_wv2.exe");
+        let check_nsi = format!(
+            r#"Unicode true
+SilentInstall silent
+RequestExecutionLevel user
+!include "LogicLib.nsh"
+
+OutFile "{}"
+InstallDir "{}"
+
+{CHECK_WEBVIEW2_FUNCTION}
+
+Section
+  Call CheckWebView2
+  Pop $R0
+  FileOpen $9 "$INSTDIR\wv2_result.txt" w
+  FileWrite $9 "$R0"
+  FileClose $9
+SectionEnd
+"#,
+            check_exe.display(),
+            dir.path().display()
+        );
+
+        let define_arg = format!("/DWV2_CLIENT_GUID={test_guid}");
+        let result_file = dir.path().join("wv2_result.txt");
+
+        // 1. No key at all in HKLM or HKCU -> must return "0"
+        let status1 = compile_and_run_nsis(dir.path(), "check_wv2", &check_nsi, &[&define_arg]);
+        assert!(status1.success());
+        assert_eq!(
+            fs::read_to_string(&result_file).unwrap(),
+            "0",
+            "CheckWebView2 with no key in HKLM or HKCU must return 0"
+        );
+
+        // 2. Key ONLY in HKCU with valid version -> must fall through missing HKLM keys and return "1"
+        let key = CURRENT_USER
+            .create(&reg_subkey)
+            .expect("create temporary HKCU test key");
+        key.set_string("pv", "120.0.2210.91").expect("set valid pv");
+        let status2 = Command::new(&check_exe).arg("/S").status().unwrap();
+        assert!(status2.success());
+        assert_eq!(
+            fs::read_to_string(&result_file).unwrap(),
+            "1",
+            "CheckWebView2 with WebView2 key only in HKCU must return 1"
+        );
+
+        // 3. Key in HKCU with pv == "0.0.0.0" -> must be treated as NOT installed ("0")
+        key.set_string("pv", "0.0.0.0").expect("set 0.0.0.0 pv");
+        let status3 = Command::new(&check_exe).arg("/S").status().unwrap();
+        assert!(status3.success());
+        assert_eq!(
+            fs::read_to_string(&result_file).unwrap(),
+            "0",
+            "CheckWebView2 with pv == '0.0.0.0' must return 0"
+        );
+    }
+
+    #[test]
+    fn test_nsis_runtime_uninstaller_refuses_reserved_app_id() {
+        let dir = tempdir().unwrap();
+        let exe = dir.path().join("guard_reserved.exe");
+        let nsi = format!(
+            r#"Unicode true
+SilentInstall silent
+RequestExecutionLevel user
+!include "LogicLib.nsh"
+
+OutFile "{}"
+InstallDir "{}"
+
+{UNINSTALL_RESERVED_APP_ID_GUARD_MACRO}
+
+Section
+  !insertmacro GuardUninstallAppId "MODELS"
+  FileOpen $9 "$INSTDIR\would_delete.txt" w
+  FileWrite $9 "BAD"
+  FileClose $9
+SectionEnd
+"#,
+            exe.display(),
+            dir.path().display()
+        );
+        let status = compile_and_run_nsis(dir.path(), "guard_reserved", &nsi, &[]);
+        assert!(
+            !status.success(),
+            "uninstaller guard must Abort when appId collides with reserved folder (case-insensitive)"
+        );
+        assert!(!dir.path().join("would_delete.txt").exists());
+    }
+
+    #[test]
+    fn test_full_generated_nsis_installer_compiles_without_winshell() {
+        let dir = tempdir().unwrap();
+        let (prod_shell, prod_launcher) = create_dummy_project(dir.path());
+        let outputs = run_package_with_bins(
+            &PackageArgs {
+                dir: dir.path().to_path_buf(),
+                unsigned: true,
+                bundle_runtime: false,
+                portable_only: false,
+                offline_webview2: false,
+                previous_launcher_version: Some(1),
+            },
+            Some(&prod_shell),
+            Some(&prod_launcher),
+        )
+        .expect("wavical package --unsigned with NSIS compilation should succeed without WinShell");
+
+        let setup_exe = outputs
+            .setup_exe
+            .expect("setup-UNSIGNED.exe must be produced");
+        assert!(setup_exe.is_file());
+        assert!(
+            setup_exe
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .ends_with("-setup-UNSIGNED.exe")
+        );
+    }
 }

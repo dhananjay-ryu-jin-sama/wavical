@@ -18,7 +18,7 @@ Comparison of the four options against Phase 5 §1.1 / §1.5 requirements:
 | **Code signing support** | Built-in `SignTool=` directive (signs both setup and embedded `unins000.exe`!) | External (`!finalize` signs setup; `!uninstfinalize` signs uninstaller) | `signtool` signs `.msi` (and Burn `.exe` bundle if used) | `signtool` signs single installer `.exe` (and embedded/extracted uninstaller) |
 | **License** | Custom open-source license, **but** v6.5.0+ requests a paid commercial license for commercial use (Single/Team/Enterprise perpetual tiers) | **zlib/libpng** (OSI-approved permissive, free for commercial use; LZMA module is CPL-1.0) | Source is MS-RL, **but** prebuilt v6+ binaries require **Open Source Maintenance Fee (OSMF)** for commercial orgs > $10k/yr (~$10–$60/mo) | **100% MIT / Apache-2.0** (our own code) |
 | **Maintenance** | Very active (Jordan Russell / jrsoftware.org) | Active, mature (SourceForge / NSIS 3.11) | Active (FireGiant / Rob Mensching, v6/v7) | Owned by us (small surface: ~400–600 LOC) |
-| **Third-party code we run** | Large Pascal/Delphi runtime + compiled setup stub + `unins000.exe` | NSIS stub + `WinShell.dll` plugin (needed for `AppUserModelID` on `.lnk`) | Full Windows Installer (`msiexec.exe`) + WiX custom actions / Burn | Minimal (Rust `std` + `zip` + `windows-registry` + `winsafe`/`mslnk` or PowerShell-free COM) |
+| **Third-party code we run** | Large Pascal/Delphi runtime + compiled setup stub + `unins000.exe` | NSIS stub + built-in `Win\COM.nsh` / `Win\Propkey.nsh` / `System` plugin (for `AppUserModelID` on `.lnk`) | Full Windows Installer (`msiexec.exe`) + WiX custom actions / Burn | Minimal (Rust `std` + `zip` + `windows-registry` + `winsafe`/`mslnk` or PowerShell-free COM) |
 | **Driven from `wavical package` on CI** | `iscc.exe` (Windows-only) on `windows-latest` consuming generated `.iss` | `makensis.exe` (runs on Windows & Linux) consuming generated `.nsi` | `wix build` (.NET SDK / WiX CLI) on `windows-latest` | `cargo`-built precompiled `wavical-setup-stub.exe` + appended/embedded payload zip |
 
 ### Should MSI wait for Phase 6?
@@ -26,12 +26,12 @@ Comparison of the four options against Phase 5 §1.1 / §1.5 requirements:
 
 ### Recommendation: **NSIS (v3.10/3.11)** (Runner-up: Inno Setup 6.5+, or Rust stub)
 - **Why NSIS first:** Permissive **zlib/libpng** license with zero commercial fee (unlike Inno Setup 6.5+ or WiX v6+ OSMF), industry standard for per-user Windows desktop apps (used by both `electron-builder` and `tauri-bundler`), native `/S` silent install/uninstall, built-in `!finalize` / `!uninstfinalize` hooks for signing both installer and uninstaller, and `makensis` is preinstalled/trivial on GitHub `windows-latest` (and works on Linux too).
-- **Trade-off vs. Inno Setup:** Inno Setup has native `AppUserModelID` in `[Icons]` without needing `WinShell.dll`, whereas NSIS needs `WinShell::SetLnkAUMI`. However, NSIS avoids Inno Setup 6.5+'s commercial licensing requirement.
+- **Trade-off vs. Inno Setup:** Inno Setup has native `AppUserModelID` in `[Icons]`, whereas NSIS sets `PKEY_AppUserModel_ID` via a small COM macro using its built-in `Win\COM.nsh`, `Win\Propkey.nsh`, and `System` plugin (no external plugins needed). NSIS also avoids Inno Setup 6.5+'s commercial licensing requirement.
 - **Trade-off vs. small Rust installer:** A custom Rust installer avoids all third-party installer engines, but requires building GUI wizard/progress, silent flags, upgrade-in-use detection, and Start Menu shortcut `IPropertyStore` (`AppUserModelID`) handling from scratch.
 
 **Sources (checked 2026-12-16):**
 - Inno Setup `PrivilegesRequired`, `{autopf}`, `AppUserModelID`, and 6.5+ commercial license: jrsoftware.org (`ishelp`, `islicense.php`, `is6.5` release notes).
-- NSIS `/S`, `/D`, `RequestExecutionLevel user`, `WinShell::SetLnkAUMI`, zlib/libpng license: `nsis.sourceforge.io` / `silentinstallhq.com`.
+- NSIS `/S`, `/D`, `RequestExecutionLevel user`, built-in `Win\COM.nsh` / `Win\Propkey.nsh` (`PKEY_AppUserModel_ID`), zlib/libpng license: `nsis.sourceforge.io` / `silentinstallhq.com`.
 - WiX v6/v7 Open Source Maintenance Fee (OSMF): `wixtoolset.org` / `firegiant.com` / `robmensching.com`.
 
 ---
@@ -63,7 +63,7 @@ Per §1.4 and WP1 instructions, here are the facts and trade-offs (no recommenda
 | **Embed `.ico` & version info in `.exe`** | `winresource = "0.1"` *(build-dependency in `build.rs`)* | No (new) | Successor to unmaintained `winres`; compiles `.rc` via `rc.exe`/`windres`. Zero `unsafe` in our crate. |
 | **Read/write HKCU keys** | `windows-registry = "0.100.0"` | **Yes** (`crates/wavical-cli/Cargo.toml`) | Official Microsoft safe wrapper (`CURRENT_USER.create/open`, `set_string`, `remove_tree`). Zero `unsafe`. |
 | **Set process `AppUserModelID`** | `winsafe = { version = "0.0.29", features = ["shell"] }` *(verify latest `0.0.x`/`0.1.x` in WP2)* | No (new) | Exposes safe `SetCurrentProcessExplicitAppUserModelID(app_id: &str) -> HrResult<()>` (wraps Win32 FFI internally). Note: `windows` crate's binding is `unsafe` and cannot be called under `#![forbid(unsafe_code)]`. |
-| **Create Start Menu `.lnk` with `AppUserModelID`** | **Preferred:** Let the **installer** (NSIS `WinShell::SetLnkAUMI` or Inno Setup `[Icons] AppUserModelID`) create the `.lnk`. **Fallback (if Rust must create `.lnk`):** `mslnk = "0.1"` + custom safe `PropertyStoreDataBlock` writer (or `lnks`, which wraps COM). | No | `mslnk` is pure safe Rust (`#![forbid(unsafe_code)]` compatible) for basic `.lnk`s, **but** lacks `IPropertyStore` / `AppUserModelID` out of the box. Delegating Start Menu `.lnk` creation to the installer avoids runtime COM/`unsafe` completely. |
+| **Create Start Menu `.lnk` with `AppUserModelID`** | **Preferred:** Let the **installer** (NSIS built-in `Win\COM.nsh` + `Win\Propkey.nsh` + `System` plugin or Inno Setup `[Icons] AppUserModelID`) create the `.lnk`. **Fallback (if Rust must create `.lnk`):** `mslnk = "0.1"` + custom safe `PropertyStoreDataBlock` writer (or `lnks`, which wraps COM). | No | `mslnk` is pure safe Rust (`#![forbid(unsafe_code)]` compatible) for basic `.lnk`s, **but** lacks `IPropertyStore` / `AppUserModelID` out of the box. Delegating Start Menu `.lnk` creation to the installer avoids runtime COM/`unsafe` completely. |
 
 **Sources (checked 2026-12-16):**
 - `crates/wavical-cli/Cargo.toml` (`windows-registry = "0.100.0"`).
@@ -165,7 +165,7 @@ Per §1.2, the launcher updates rarely (only when a staged update ships a higher
 ## Decisions I Need From You
 
 1. **Installer Technology (WP4):**
-   - **A. NSIS v3.11 (Recommended)** — zlib/libpng license (free for commercial use), per-user `/S`, `!finalize` signing, uses `WinShell.dll` for `AppUserModelID`.
+   - **A. NSIS v3.11 (Recommended)** — zlib/libpng license (free for commercial use), per-user `/S`, `!finalize` signing, uses built-in `Win\COM.nsh` + `Win\Propkey.nsh` + `System` plugin for `AppUserModelID`.
    - **B. Inno Setup v6.5+** — native `AppUserModelID` in `[Icons]`, but requires paid commercial license for commercial use.
    - **C. Small custom Rust installer** — zero third-party installer engine, but we build wizard/flags/shortcut `IPropertyStore` ourselves.
    - **D. WiX Toolset v6+ (MSI)** — enterprise MSI format, requires OSMF commercial fee; recommend deferring to Phase 6.

@@ -418,10 +418,18 @@ pub fn run_package_with_options(
 
     let out_dir = project_root.join("out");
     let staging_dir = out_dir.join("staging");
-    let previous_launcher_version = args
-        .previous_launcher_version
-        .or_else(|| read_previous_staged_launcher_version(&staging_dir))
-        .unwrap_or(current_launcher_version);
+    let previous_launcher_version = match args.previous_launcher_version {
+        Some(prev) => prev,
+        None => match read_previous_staged_launcher_version(&staging_dir) {
+            Some(staged_prev) => staged_prev,
+            None => {
+                eprintln!(
+                    "warning: no previous out/staging launcher version found and --previous-launcher-version was not specified; assuming launcher is unchanged (current launcher_version={current_launcher_version}). On clean checkouts or CI, pass --previous-launcher-version <N> so launcher updates are bundled in update/<version>.zip."
+                );
+                current_launcher_version
+            }
+        },
+    };
     let launcher_changed = current_launcher_version > previous_launcher_version;
 
     if staging_dir.exists() {

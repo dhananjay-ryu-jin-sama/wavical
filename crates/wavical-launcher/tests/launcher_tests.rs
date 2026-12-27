@@ -273,6 +273,69 @@ fn test_junction_at_updater_and_versions_dirs_refused() {
 
         let _ = fs::remove_dir(&versions_junction);
     }
+
+    // 3. Self-referential junction at <install_root>\updater pointing to <install_root> itself
+    {
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("install");
+        fs::create_dir_all(&root).unwrap();
+
+        let updater_junction = root.join("updater");
+        let status = std::process::Command::new("cmd")
+            .args([
+                "/c",
+                "mklink",
+                "/J",
+                &updater_junction.to_string_lossy(),
+                &root.to_string_lossy(),
+            ])
+            .status()
+            .expect("create self-referential updater junction");
+        assert!(
+            status.success(),
+            "mklink /J for self updater\\ should succeed"
+        );
+
+        let err = validate_updater_layout(&root).unwrap_err();
+        assert!(
+            matches!(err, LauncherError::InvalidLayout(_)),
+            "self-referential updater\\ junction must be refused, got {err:?}"
+        );
+
+        let _ = fs::remove_dir(&updater_junction);
+    }
+
+    // 4. Self-referential junction at <install_root>\updater\versions pointing to <install_root>\updater
+    {
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("install");
+        let updater_dir = root.join("updater");
+        fs::create_dir_all(&updater_dir).unwrap();
+
+        let versions_junction = updater_dir.join("versions");
+        let status = std::process::Command::new("cmd")
+            .args([
+                "/c",
+                "mklink",
+                "/J",
+                &versions_junction.to_string_lossy(),
+                &updater_dir.to_string_lossy(),
+            ])
+            .status()
+            .expect("create self-referential versions junction");
+        assert!(
+            status.success(),
+            "mklink /J for self updater\\versions\\ should succeed"
+        );
+
+        let err = validate_updater_layout(&root).unwrap_err();
+        assert!(
+            matches!(err, LauncherError::InvalidLayout(_)),
+            "self-referential updater\\versions\\ junction must be refused, got {err:?}"
+        );
+
+        let _ = fs::remove_dir(&versions_junction);
+    }
 }
 
 #[test]
