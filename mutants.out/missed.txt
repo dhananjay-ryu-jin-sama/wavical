@@ -1,2 +1,0 @@
-crates/wavical-launcher/src/lib.rs:137:48: replace || with && in validate_updater_layout
-crates/wavical-launcher/src/lib.rs:150:52: replace || with && in validate_updater_layout
