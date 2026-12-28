@@ -1,0 +1,16 @@
+{
+    "schemaVersion":  1,
+    "builtAtUtc":  "2026-12-28T17:05:50.6932651Z",
+    "gitCommit":  "52c8a3f",
+    "appId":  "wp6-e2e-app",
+    "appName":  "WP6 E2E App",
+    "port":  18425,
+    "unsigned":  true,
+    "publicKey":  "IrYO8rpVZHofrTif2qkWU0j33CWWhzqFOT49z2hrImU=",
+    "wrongPublicKey":  "eoN+P+yxvOyqPnFC+Pkw5hIHU35E6ovxdpZnqrY8izo=",
+    "launcherV1Sha256":  "57d60e0263f9a71ee862e48f8a0cd4a0459ded116bdf8f8d7588acc72949c524",
+    "launcherV2Sha256":  "679aa65d4b8c018415fcdfe2566798cfdf4d37b149ca3be68acf410f873a2435",
+    "testHooksSha256":  "7596f394e36374243c75124b1ab4d7431c02b4199254cc0bd3bc801632f7e6eb",
+    "setup100RelPath":  "installers\\wp6-e2e-app-1.0.0-setup-UNSIGNED.exe",
+    "setup105RelPath":  "installers\\wp6-e2e-app-1.0.5-setup-UNSIGNED.exe"
+}

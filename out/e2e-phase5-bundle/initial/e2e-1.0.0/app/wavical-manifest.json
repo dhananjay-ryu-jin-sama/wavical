@@ -1,0 +1,33 @@
+{
+    "appId":  "wp6-e2e-app",
+    "version":  "1.0.0",
+    "mode":  "ultra-safe",
+    "capabilities":  {
+                         "core.ping":  true,
+                         "core.echo":  false,
+                         "updater.check":  true,
+                         "updater.apply":  true
+                     },
+    "assets":  {
+                   "index.html":  "c2489caf7edc7714a606d23b6ab90b7ba681408b6abb3333af38736a74a0fc57"
+               },
+    "runtimeSettings":  {
+                            "windowTitle":  "WP6 E2E App",
+                            "windowWidth":  800,
+                            "windowHeight":  600,
+                            "persistState":  false,
+                            "singleInstance":  false,
+                            "appUserModelId":  "WavicalE2E.wp6-e2e-app",
+                            "updater":  {
+                                            "enabled":  true,
+                                            "manifestUrl":  "https://updates.example.test/wp6-e2e-app/manifest.json",
+                                            "publicKeys":  [
+                                                               "IrYO8rpVZHofrTif2qkWU0j33CWWhzqFOT49z2hrImU="
+                                                           ],
+                                            "channel":  "stable",
+                                            "checkIntervalHours":  1,
+                                            "autoDownload":  true,
+                                            "portable":  "off"
+                                        }
+                        }
+}
