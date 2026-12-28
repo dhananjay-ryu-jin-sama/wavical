@@ -329,12 +329,164 @@ pub fn build_window_config(input: WindowConfigInput) -> WindowConfig {
     }
 }
 
+/// Validate that the launcher-supplied `--updater-dir` and `--installed-version`
+/// match the exact `updater/versions/<version>/` folder that `current_exe` was
+/// started from (and that `asset_root` is that version's `app/` directory).
+///
+/// Security rule (R2 #3): prevents CLI spoofing from redirecting `health.json`
+/// writes to another directory or marking another version ready.
+#[must_use]
+pub fn validate_updater_launch_context(
+    current_exe: &Path,
+    asset_root: &Path,
+    cli_updater_dir: Option<&Path>,
+    cli_installed_version: Option<&str>,
+    manifest_version: Option<&str>,
+) -> Option<(PathBuf, String)> {
+    let exe_canon = fs::canonicalize(current_exe).ok()?;
+    let version_dir = exe_canon.parent()?;
+    if !version_dir.join("package.json").is_file() {
+        return None;
+    }
+
+    let exe_version = version_dir.file_name()?.to_str()?;
+    if wavical_ipc::validate_safe_version_dir_name(exe_version).is_err() {
+        return None;
+    }
+
+    let versions_dir = version_dir.parent()?;
+    if versions_dir.file_name().and_then(|n| n.to_str()) != Some("versions") {
+        return None;
+    }
+
+    let updater_dir = versions_dir.parent()?;
+    if updater_dir.file_name().and_then(|n| n.to_str()) != Some("updater") || !updater_dir.is_dir()
+    {
+        return None;
+    }
+    let canon_updater = fs::canonicalize(updater_dir).ok()?;
+
+    // Verify `asset_root` matches `<version_dir>/app`
+    let expected_app_dir = fs::canonicalize(version_dir.join("app")).ok()?;
+    let canon_asset_root = fs::canonicalize(asset_root).ok()?;
+    if canon_asset_root != expected_app_dir {
+        tracing::warn!(
+            target: "wavical.security",
+            security_event = "updater_asset_root_mismatch",
+            "Refusing updater health updates: asset_root does not match running executable's version folder"
+        );
+        return None;
+    }
+
+    // If `--updater-dir` was provided by the launcher, it MUST resolve to the exact same directory.
+    if let Some(passed_dir) = cli_updater_dir {
+        let Ok(canon_passed) = fs::canonicalize(passed_dir) else {
+            tracing::warn!(
+                target: "wavical.security",
+                security_event = "updater_dir_mismatch",
+                "Refusing updater health updates: --updater-dir could not be resolved"
+            );
+            return None;
+        };
+        if canon_passed != canon_updater {
+            tracing::warn!(
+                target: "wavical.security",
+                security_event = "updater_dir_mismatch",
+                "Refusing updater health updates: --updater-dir does not match running executable's updater folder"
+            );
+            return None;
+        }
+    }
+
+    // If `--installed-version` was provided, it MUST match the running version directory name.
+    if let Some(passed_ver) = cli_installed_version {
+        let trimmed = passed_ver.trim();
+        if wavical_ipc::validate_safe_version_dir_name(trimmed).is_err() || trimmed != exe_version {
+            tracing::warn!(
+                target: "wavical.security",
+                security_event = "installed_version_mismatch",
+                "Refusing updater health updates: --installed-version does not match running version folder"
+            );
+            return None;
+        }
+    }
+
+    // If the manifest specifies a version, it must match the running version directory.
+    if let Some(m_ver) = manifest_version
+        && m_ver.trim() != exe_version
+    {
+        tracing::warn!(
+            target: "wavical.security",
+            security_event = "manifest_version_mismatch",
+            "Refusing updater health updates: manifest version does not match running version folder"
+        );
+        return None;
+    }
+
+    Some((
+        normalize_canonical_path(canon_updater),
+        exe_version.to_string(),
+    ))
+}
+
+fn normalize_canonical_path(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Some(s) = path.to_str()
+            && let Some(stripped) = s.strip_prefix(r"\\?\")
+            && !stripped.starts_with("UNC\\")
+        {
+            return PathBuf::from(stripped);
+        }
+    }
+    path
+}
+
 /// Load a packaged app's [`WindowConfig`] strictly from `<asset_root>/wavical-manifest.json`
 /// through [`WindowConfigInput::from_packaged_asset_root`] and [`build_window_config`].
 #[must_use]
 pub fn load_packaged_window_config(asset_root: &Path) -> WindowConfig {
     let input = WindowConfigInput::from_packaged_asset_root(asset_root);
     build_window_config(input)
+}
+
+/// Load a packaged app's [`WindowConfig`] and strictly validate the launcher-provided
+/// `--updater-dir` and `--installed-version` against `current_exe`.
+///
+/// If validation fails (for example, a spoofed `--updater-dir` or `--installed-version`),
+/// `config.updater_dir` is cleared to `None` so readiness/health updates cannot target
+/// an unauthorized directory.
+#[must_use]
+pub fn load_packaged_window_config_with_launch_context(
+    asset_root: &Path,
+    current_exe: Option<&Path>,
+    cli_updater_dir: Option<&Path>,
+    cli_installed_version: Option<&str>,
+) -> WindowConfig {
+    let mut config = load_packaged_window_config(asset_root);
+    let validated = current_exe.and_then(|exe| {
+        validate_updater_launch_context(
+            exe,
+            asset_root,
+            cli_updater_dir,
+            cli_installed_version,
+            config.installed_version.as_deref(),
+        )
+    });
+    match validated {
+        Some((valid_updater_dir, valid_version)) => {
+            config.updater_dir = Some(valid_updater_dir);
+            config.installed_version = Some(valid_version);
+        }
+        None => {
+            if current_exe.is_some() || cli_updater_dir.is_some() || cli_installed_version.is_some()
+            {
+                // Validation against current_exe failed -> never allow updater dir writes.
+                config.updater_dir = None;
+            }
+        }
+    }
+    config
 }
 
 /// Test-hooks-only serializable snapshot of EVERY [`WindowConfig`] field.
@@ -516,4 +668,133 @@ pub fn maybe_dump_window_config_for_test_hooks(config: &WindowConfig) -> Result<
     fs::rename(&tmp_path, &out_path)
         .map_err(|e| format!("failed to finalize WindowConfigSnapshot: {e}"))?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod launch_context_tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    fn make_installed_layout(root: &Path, version: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let updater_dir = root.join("updater");
+        let ver_dir = updater_dir.join("versions").join(version);
+        let app_dir = ver_dir.join("app");
+        fs::create_dir_all(&app_dir).unwrap();
+        let exe_path = ver_dir.join("demo-shell.exe");
+        fs::write(&exe_path, b"dummy-shell").unwrap();
+        fs::write(ver_dir.join("package.json"), b"{}").unwrap();
+        fs::write(
+            app_dir.join("wavical-manifest.json"),
+            serde_json::to_vec(&serde_json::json!({
+                "appId": "demo",
+                "version": version,
+                "mode": "ultra-safe",
+                "capabilities": { "core.ping": true },
+                "assets": {}
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        (updater_dir, exe_path, app_dir)
+    }
+
+    #[test]
+    fn test_validate_updater_launch_context_accepts_exact_install_folder() {
+        let dir = tempdir().unwrap();
+        let (updater_dir, exe_path, app_dir) = make_installed_layout(dir.path(), "1.0.1");
+
+        let res = validate_updater_launch_context(
+            &exe_path,
+            &app_dir,
+            Some(&updater_dir),
+            Some("1.0.1"),
+            Some("1.0.1"),
+        )
+        .expect("matching launch context should validate");
+
+        assert_eq!(
+            fs::canonicalize(&res.0).unwrap(),
+            fs::canonicalize(&updater_dir).unwrap()
+        );
+        assert_eq!(res.1, "1.0.1");
+    }
+
+    #[test]
+    fn test_validate_updater_launch_context_rejects_spoofed_dir_version_and_asset_root() {
+        let dir = tempdir().unwrap();
+        let (updater_dir, exe_path, app_dir) = make_installed_layout(dir.path(), "1.0.1");
+        let (other_updater, other_exe, other_app) =
+            make_installed_layout(&dir.path().join("other"), "1.0.1");
+
+        // Spoofed --updater-dir pointing at another directory
+        assert!(
+            validate_updater_launch_context(
+                &exe_path,
+                &app_dir,
+                Some(&other_updater),
+                Some("1.0.1"),
+                Some("1.0.1"),
+            )
+            .is_none()
+        );
+
+        // Spoofed --installed-version
+        for bad_ver in ["1.0.0", "9.9.9", "../1.0.1", "..\\1.0.1", ""] {
+            assert!(
+                validate_updater_launch_context(
+                    &exe_path,
+                    &app_dir,
+                    Some(&updater_dir),
+                    Some(bad_ver),
+                    Some("1.0.1"),
+                )
+                .is_none(),
+                "spoofed version '{bad_ver}' must be rejected"
+            );
+        }
+
+        // Mismatched asset_root (another install's app/)
+        assert!(
+            validate_updater_launch_context(
+                &exe_path,
+                &other_app,
+                Some(&updater_dir),
+                Some("1.0.1"),
+                Some("1.0.1"),
+            )
+            .is_none()
+        );
+
+        // Mismatched manifest version
+        assert!(
+            validate_updater_launch_context(
+                &exe_path,
+                &app_dir,
+                Some(&updater_dir),
+                Some("1.0.1"),
+                Some("1.0.0"),
+            )
+            .is_none()
+        );
+
+        // Executable outside updater/versions/<v>/ must clear updater_dir in config
+        let rogue_exe = dir.path().join("rogue-shell.exe");
+        fs::write(&rogue_exe, b"rogue").unwrap();
+        let cfg =
+            load_packaged_window_config_with_launch_context(&app_dir, Some(&rogue_exe), None, None);
+        assert!(
+            cfg.updater_dir.is_none(),
+            "exe outside updater/versions/<v> must not receive an updater_dir"
+        );
+
+        // Also when passing spoofed --updater-dir with valid exe
+        let cfg2 = load_packaged_window_config_with_launch_context(
+            &app_dir,
+            Some(&exe_path),
+            Some(&other_updater),
+            Some("1.0.1"),
+        );
+        assert!(cfg2.updater_dir.is_none());
+        let _ = other_exe;
+    }
 }

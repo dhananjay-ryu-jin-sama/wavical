@@ -35,6 +35,8 @@ const FORBIDDEN_DEV_MARKERS: &[&[u8]] = &[
     b"WAVICAL_TEST_HOOKS_V1_MARKER",
     b"WAVICAL_TEST_PROBE_V1_MARKER",
     b"WAVICAL_TEST_DUMP_WINDOW_CONFIG",
+    b"WAVICAL_TEST_READINESS_SCENARIO",
+    b"WAVICAL_TEST_READY_DELAY_MS",
     b"--remote-debugging-port",
     b"--test-proxy",
     b"--test-spki",

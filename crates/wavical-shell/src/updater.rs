@@ -14,9 +14,9 @@ use wavical_ai::downloader::{
 };
 use wavical_ipc::{
     LaunchPrepError, MAX_UPDATE_MANIFEST_BYTES, UpdateManifest, UpdateManifestError,
-    apply_pending_update_state, atomic_write_bytes as ipc_atomic_write_bytes, mark_app_ready_state,
-    parse_update_manifest_with_options, prepare_launch_state, validate_manifest_for_install,
-    validate_safe_version_dir_name as ipc_validate_version_dir,
+    apply_pending_update_state, atomic_write_bytes as ipc_atomic_write_bytes, excuse_launch_state,
+    mark_app_ready_state, parse_update_manifest_with_options, prepare_launch_state,
+    validate_manifest_for_install, validate_safe_version_dir_name as ipc_validate_version_dir,
 };
 pub use wavical_ipc::{LaunchTarget, PendingUpdateRecord};
 use wavical_protocol::validate_archive_entry_path;
@@ -545,4 +545,9 @@ pub fn prepare_launch(
 /// Mark the currently running version as healthy (called when the app reports "ready").
 pub fn mark_app_ready(updater_dir: &Path, version: &str) -> Result<(), UpdaterError> {
     mark_app_ready_state(updater_dir, version).map_err(UpdaterError::from)
+}
+
+/// Undo a pending launch strike when the launch did not fail (clean quick close or offline remote app).
+pub fn excuse_launch(updater_dir: &Path, version: &str) -> Result<(), UpdaterError> {
+    excuse_launch_state(updater_dir, version).map_err(UpdaterError::from)
 }

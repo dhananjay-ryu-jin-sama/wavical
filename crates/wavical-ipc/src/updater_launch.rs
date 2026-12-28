@@ -306,6 +306,54 @@ pub fn mark_app_ready_state(updater_dir: &Path, version: &str) -> Result<(), Lau
     Ok(())
 }
 
+/// Undo a single pending launch failure strike for `version` when the launch did not fail
+/// (for example, clean user close before the readiness timer elapsed, or an offline
+/// `remoteUrl` launch), while leaving `ready == false` until a verified healthy run occurs.
+pub fn excuse_launch_state(updater_dir: &Path, version: &str) -> Result<(), LaunchPrepError> {
+    validate_safe_version_dir_name(version)?;
+    let health_path = updater_dir.join("health.json");
+    if !health_path.is_file() {
+        return Ok(());
+    }
+    let raw = fs::read(&health_path)?;
+    let Ok(mut state) = serde_json::from_slice::<UpdateHealthState>(&raw) else {
+        return Ok(());
+    };
+    if state.active_version != version || state.ready {
+        return Ok(());
+    }
+    state.excuse_clean_launch();
+    let json = serde_json::to_vec_pretty(&state)?;
+    atomic_write_bytes(&health_path, &json)?;
+    Ok(())
+}
+
+/// Return `true` only when it is safe to prune older version directories on disk:
+/// - No `health.json` exists (fresh baseline install, not a pending unverified upgrade), OR
+/// - `health.json` parses cleanly and either marks `current_version` as `ready == true`
+///   or tracks a different version.
+///
+/// Fails closed (`false`) if `health.json` exists for `current_version` with `ready == false`
+/// or if `health.json` is unreadable/corrupt.
+#[must_use]
+pub fn is_version_marked_ready_state(updater_dir: &Path, current_version: &str) -> bool {
+    let health_path = updater_dir.join("health.json");
+    if !health_path.is_file() {
+        return true;
+    }
+    let Ok(raw) = fs::read(&health_path) else {
+        return false;
+    };
+    let Ok(state) = serde_json::from_slice::<UpdateHealthState>(&raw) else {
+        return false;
+    };
+    if state.active_version == current_version {
+        state.ready
+    } else {
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

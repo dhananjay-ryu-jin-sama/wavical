@@ -402,6 +402,15 @@ impl UpdateHealthState {
         self.ready = true;
         self.consecutive_failures = 0;
     }
+
+    /// Undo the pending launch strike when the app did not fail (for example,
+    /// clean user close before the stability window elapsed, or offline `remoteUrl`),
+    /// without marking an unverified version as ready.
+    pub fn excuse_clean_launch(&mut self) {
+        if !self.ready {
+            self.consecutive_failures = self.consecutive_failures.saturating_sub(1);
+        }
+    }
 }
 
 #[cfg(test)]

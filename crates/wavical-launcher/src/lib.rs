@@ -13,8 +13,8 @@ use wavical_config::{app_log_file_path, is_safe_app_id_for_path, parse_wavical_m
 pub use wavical_ipc::VersionPackageRecord;
 use wavical_ipc::{
     CURRENT_LAUNCHER_VERSION, LaunchPrepError, LaunchTarget, atomic_write_bytes,
-    prepare_launch_state, resolve_contained_version_dir, switch_active_version_state,
-    validate_safe_version_dir_name,
+    is_version_marked_ready_state, prepare_launch_state, resolve_contained_version_dir,
+    switch_active_version_state, validate_safe_version_dir_name,
 };
 use wavical_protocol::validate_archive_entry_path;
 
@@ -25,6 +25,7 @@ pub const LAUNCHER_VERSION: u64 = CURRENT_LAUNCHER_VERSION;
 #[derive(Debug, Clone)]
 pub struct VerifiedLaunch {
     pub version: String,
+    pub updater_dir: PathBuf,
     pub version_dir: PathBuf,
     pub app_dir: PathBuf,
     pub shell_path: PathBuf,
@@ -349,6 +350,7 @@ pub fn resolve_and_verify_launch(install_root: &Path) -> Result<VerifiedLaunch, 
     match verify_version_dir(&updater_dir, &target.version) {
         Ok((version_dir, app_dir, shell_path, package)) => Ok(VerifiedLaunch {
             version: target.version,
+            updater_dir,
             version_dir,
             app_dir,
             shell_path,
@@ -365,6 +367,7 @@ pub fn resolve_and_verify_launch(install_root: &Path) -> Result<VerifiedLaunch, 
                 atomic_write_bytes(&updater_dir.join("current"), format!("{prev}\n").as_bytes())?;
                 return Ok(VerifiedLaunch {
                     version: prev.clone(),
+                    updater_dir,
                     version_dir,
                     app_dir,
                     shell_path,
@@ -478,6 +481,9 @@ fn copy_with_sync(src: &Path, dst: &Path) -> Result<(), LauncherError> {
 }
 
 /// Remove `<exe>.old` and any version directories older than `current` and `previous` (Plan §1.8).
+///
+/// Safety rule (R2 #6): never delete `previous` or prune version directories while
+/// `current_version` is not yet marked `ready == true` in `updater/health.json`.
 pub fn cleanup_after_successful_start(
     install_root: &Path,
     current_exe: Option<&Path>,
@@ -491,7 +497,12 @@ pub fn cleanup_after_successful_start(
         }
     }
 
-    let versions_dir = install_root.join("updater").join("versions");
+    let updater_dir = install_root.join("updater");
+    if !is_version_marked_ready_state(&updater_dir, current_version) {
+        return;
+    }
+
+    let versions_dir = updater_dir.join("versions");
     if let Ok(entries) = fs::read_dir(&versions_dir) {
         for entry in entries.flatten() {
             let path = entry.path();
@@ -566,10 +577,13 @@ pub fn show_native_launch_error(title: &str, message: &str) {
 /// Packaged apps load all runtime settings (window, capabilities, backend, AI,
 /// updater, shortcuts, dialog filters, tray icon, remoteUrl, externalLinks, AUMID)
 /// strictly from `versions/<v>/app/wavical-manifest.json`. The launcher passes
-/// only `--asset-root` and validated file-association arguments.
+/// `--asset-root`, `--updater-dir`, `--installed-version` (validated by the shell
+/// against the executable's own directory), and validated file-association arguments.
 pub fn build_shell_command(verified: &VerifiedLaunch, file_args: &[String]) -> Command {
     let mut cmd = Command::new(&verified.shell_path);
     cmd.arg("--asset-root").arg(&verified.app_dir);
+    cmd.arg("--updater-dir").arg(&verified.updater_dir);
+    cmd.arg("--installed-version").arg(&verified.version);
 
     if !file_args.is_empty() {
         cmd.arg("--");

@@ -593,8 +593,8 @@ fn test_installer_upgrade_handoff_preserves_previous_and_supports_rollback() {
         "previous version 1.0.0 must remain on disk after 1.0.1 starts"
     );
     assert!(
-        !updater_dir.join("versions").join("0.9.0").exists(),
-        "older version 0.9.0 should be pruned once 1.0.0 becomes previous"
+        updater_dir.join("versions").join("0.9.0").is_dir(),
+        "older version 0.9.0 must NOT be pruned while 1.0.1 is not yet marked ready"
     );
 
     // Rollback to 1.0.0 works if 1.0.1 fails health checks twice (2nd launch fails, 3rd rolls back)
@@ -610,5 +610,50 @@ fn test_installer_upgrade_handoff_preserves_previous_and_supports_rollback() {
             .unwrap()
             .trim(),
         "1.0.0"
+    );
+}
+
+#[test]
+fn test_cleanup_does_not_delete_previous_until_current_is_marked_ready() {
+    use wavical_ipc::mark_app_ready_state;
+    use wavical_launcher::{apply_installer_handoff, cleanup_after_successful_start};
+
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("install");
+    fs::create_dir_all(&root).unwrap();
+    create_valid_version(&root, "demo-app", "0.9.0", b"<h1>v0.9</h1>");
+    create_valid_version(&root, "demo-app", "1.0.0", b"<h1>v1</h1>");
+    create_valid_version(&root, "demo-app", "1.0.1", b"<h1>v2</h1>");
+
+    let updater_dir = root.join("updater");
+    fs::write(updater_dir.join("current"), "1.0.0\n").unwrap();
+    fs::write(updater_dir.join("previous"), "0.9.0\n").unwrap();
+    apply_installer_handoff(&root, "1.0.1").unwrap();
+
+    // First launch increments consecutive_failures to 1 and keeps ready=false
+    let first = resolve_and_verify_launch(&root).unwrap();
+    assert_eq!(first.version, "1.0.1");
+
+    // Even if cleanup_after_successful_start is called with previous_version=None while 1.0.1 is
+    // unready, it MUST NOT delete 1.0.0 (previous) or 0.9.0!
+    cleanup_after_successful_start(&root, None, "1.0.1", None);
+    assert!(
+        updater_dir.join("versions").join("1.0.0").is_dir(),
+        "previous version 1.0.0 must not be deleted before 1.0.1 is marked ready"
+    );
+    assert!(
+        updater_dir.join("versions").join("0.9.0").is_dir(),
+        "older version 0.9.0 must not be deleted before 1.0.1 is marked ready"
+    );
+
+    // Once the production shell marks 1.0.1 ready, cleanup may prune obsolete 0.9.0 while keeping
+    // current (1.0.1) and previous (1.0.0).
+    mark_app_ready_state(&updater_dir, "1.0.1").unwrap();
+    cleanup_after_successful_start(&root, None, "1.0.1", Some("1.0.0"));
+    assert!(updater_dir.join("versions").join("1.0.1").is_dir());
+    assert!(updater_dir.join("versions").join("1.0.0").is_dir());
+    assert!(
+        !updater_dir.join("versions").join("0.9.0").exists(),
+        "obsolete 0.9.0 should be pruned after 1.0.1 is marked ready"
     );
 }

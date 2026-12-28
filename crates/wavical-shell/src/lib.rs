@@ -5,18 +5,24 @@ pub mod backend;
 pub mod dev_channel;
 pub mod hardening;
 pub mod net_policy;
+pub mod readiness;
 #[cfg(feature = "test-probe")]
 pub mod test_probe;
 pub mod updater;
 pub mod window_config;
 
+pub use readiness::{
+    APP_READY_STABILITY_DELAY, APP_READY_STABILITY_DELAY_SECS, AppReadinessTracker,
+    ReadinessAction, ReadinessOutcome,
+};
 #[cfg(feature = "test-hooks")]
 pub use window_config::{
     TEST_DUMP_WINDOW_CONFIG_ENV, WindowConfigSnapshot, maybe_dump_window_config_for_test_hooks,
 };
 pub use window_config::{
     WindowConfigInput, build_window_config, default_allowed_origins, derive_packaged_updater_dir,
-    load_packaged_window_config,
+    load_packaged_window_config, load_packaged_window_config_with_launch_context,
+    validate_updater_launch_context,
 };
 
 use std::borrow::Cow;
@@ -165,6 +171,12 @@ pub enum UserEvent {
     RegisterShortcuts(Vec<wavical_ipc::ParsedShortcut>),
     /// Global hotkey shortcut triggered by OS (WP8).
     ShortcutTriggered(u32),
+    /// WebView2 reported top-level page load finished (Phase 5.5 R2).
+    PageLoadFinished(String),
+    /// Background TCP reachability check completed for a `remoteUrl` app (Phase 5.5 R2).
+    RemoteProbeResult { url: String, reachable: bool },
+    /// Readiness stability window elapsed after main page load (Phase 5.5 R2).
+    ReadinessTimerElapsed,
     /// Exit event loop cleanly.
     Exit,
 }
@@ -1448,12 +1460,21 @@ fn run_with_config_inner(
 
     let init_script = net_policy::build_init_script(&config.network_policy);
     let mut web_context = wry::WebContext::new(Some(data_directory));
+    let main_doc_status = std::sync::Arc::new(std::sync::atomic::AtomicI8::new(0));
+    let protocol_main_doc_status = main_doc_status.clone();
+    let page_load_proxy = proxy.clone();
 
     let mut builder = WebViewBuilder::new_with_web_context(&mut web_context)
         .with_devtools(effective_devtools)
         .with_initialization_script(init_script)
+        .with_on_page_load_handler(move |event, url| {
+            if matches!(event, wry::PageLoadEvent::Finished) {
+                let _ = page_load_proxy.send_event(UserEvent::PageLoadFinished(url));
+            }
+        })
         .with_custom_protocol("wavical".to_string(), move |_id, request| {
-            if protocol_custom_csp.is_some() {
+            let req_path = request.uri().path().to_string();
+            let resp = if protocol_custom_csp.is_some() {
                 handle_protocol_request(
                     request,
                     &protocol_asset_root,
@@ -1482,7 +1503,16 @@ fn run_with_config_inner(
                         &protocol_window_id,
                     )
                 }
+            };
+            if readiness::is_local_main_document_path(&req_path) {
+                let status_val = if resp.status() == StatusCode::OK {
+                    1
+                } else {
+                    -1
+                };
+                protocol_main_doc_status.store(status_val, std::sync::atomic::Ordering::Release);
             }
+            resp
         })
         .with_navigation_handler(move |url| {
             #[cfg(feature = "dev-shell")]
@@ -1706,6 +1736,83 @@ fn run_with_config_inner(
     let mut dev_restart_policy =
         wavical_protocol::backend_restart_policy::BackendRestartPolicy::new();
 
+    let readiness_updater_dir = if is_dev_session {
+        None
+    } else {
+        config.updater_dir.clone()
+    };
+    let readiness_version = if is_dev_session {
+        None
+    } else {
+        config.installed_version.clone()
+    };
+    let readiness_remote_url = config.network_policy.remote_url.clone();
+    let mut readiness_tracker = if readiness_updater_dir.is_some() && readiness_version.is_some() {
+        Some(readiness::AppReadinessTracker::new(
+            readiness_remote_url.as_deref(),
+        ))
+    } else {
+        None
+    };
+    let readiness_proxy = proxy.clone();
+    let readiness_main_doc_status = main_doc_status.clone();
+    let execute_readiness_action = move |action: readiness::ReadinessAction| match action {
+        readiness::ReadinessAction::None => {}
+        readiness::ReadinessAction::StartStabilityTimer => {
+            let timer_proxy = readiness_proxy.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(readiness::APP_READY_STABILITY_DELAY);
+                let _ = timer_proxy.send_event(UserEvent::ReadinessTimerElapsed);
+            });
+        }
+        readiness::ReadinessAction::MarkReady => {
+            if let (Some(dir), Some(ver)) = (
+                readiness_updater_dir.as_deref(),
+                readiness_version.as_deref(),
+            ) {
+                match updater::mark_app_ready(dir, ver) {
+                    Ok(()) => {
+                        tracing::info!(
+                            version = %ver,
+                            delay_secs = readiness::APP_READY_STABILITY_DELAY_SECS,
+                            "Marked installed application version as ready"
+                        );
+                    }
+                    Err(err) => {
+                        tracing::warn!(
+                            version = %ver,
+                            error = %err,
+                            "Failed to mark installed application version as ready"
+                        );
+                    }
+                }
+            }
+        }
+        readiness::ReadinessAction::ExcuseLaunch => {
+            if let (Some(dir), Some(ver)) = (
+                readiness_updater_dir.as_deref(),
+                readiness_version.as_deref(),
+            ) {
+                match updater::excuse_launch(dir, ver) {
+                    Ok(()) => {
+                        tracing::info!(
+                            version = %ver,
+                            "Excused pending launch health strike without marking version ready"
+                        );
+                    }
+                    Err(err) => {
+                        tracing::warn!(
+                            version = %ver,
+                            error = %err,
+                            "Failed to excuse pending launch health strike"
+                        );
+                    }
+                }
+            }
+        }
+    };
+    let probe_event_proxy = proxy.clone();
+
     // 6. Run tao closure event loop
     tracing::info!("Entering event loop");
     event_loop.run(move |event, _, control_flow| {
@@ -1713,6 +1820,62 @@ fn run_with_config_inner(
         *control_flow = ControlFlow::Wait;
 
         match event {
+            Event::UserEvent(UserEvent::PageLoadFinished(url)) => {
+                if let Some(ref mut tracker) = readiness_tracker {
+                    if tracker.is_remote_app() {
+                        if readiness::is_error_page_url(&url) {
+                            let action = tracker.on_page_load_finished(
+                                &url,
+                                std::time::Instant::now(),
+                                Some(false),
+                            );
+                            execute_readiness_action(action);
+                        } else if let Some(ref remote_url) = readiness_remote_url {
+                            let probe_url = remote_url.clone();
+                            let loaded_url = url.clone();
+                            let probe_proxy = probe_event_proxy.clone();
+                            std::thread::spawn(move || {
+                                let reachable = readiness::probe_remote_origin_reachable(
+                                    &probe_url,
+                                    readiness::REMOTE_OFFLINE_PROBE_TIMEOUT,
+                                );
+                                let _ = probe_proxy.send_event(UserEvent::RemoteProbeResult {
+                                    url: loaded_url,
+                                    reachable,
+                                });
+                            });
+                        }
+                    } else {
+                        let status =
+                            readiness_main_doc_status.load(std::sync::atomic::Ordering::Acquire);
+                        if status != 0 {
+                            tracker.on_local_main_document_status(status == 1);
+                        }
+                        let action =
+                            tracker.on_page_load_finished(&url, std::time::Instant::now(), None);
+                        execute_readiness_action(action);
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::RemoteProbeResult { url, reachable }) => {
+                if let Some(ref mut tracker) = readiness_tracker {
+                    let action = tracker.on_page_load_finished(
+                        &url,
+                        std::time::Instant::now(),
+                        Some(reachable),
+                    );
+                    execute_readiness_action(action);
+                }
+            }
+            Event::UserEvent(UserEvent::ReadinessTimerElapsed) => {
+                if let Some(ref mut tracker) = readiness_tracker {
+                    let action = tracker.on_stability_timer_fired(
+                        std::time::Instant::now(),
+                        readiness::APP_READY_STABILITY_DELAY,
+                    );
+                    execute_readiness_action(action);
+                }
+            }
             Event::UserEvent(UserEvent::ExecuteScript(script)) => {
                 tracing::debug!("Evaluating response script in webview");
                 if let Err(err) = webview.evaluate_script(&script) {
@@ -1735,6 +1898,9 @@ fn run_with_config_inner(
                 }
             }
             Event::UserEvent(UserEvent::RendererProcessFailed(reason_code)) => {
+                if let Some(ref mut tracker) = readiness_tracker {
+                    tracker.on_renderer_crashed();
+                }
                 tracing::warn!(
                     window_id = %loop_window_id,
                     reason_code = reason_code,
@@ -1947,10 +2113,23 @@ fn run_with_config_inner(
                 *control_flow = ControlFlow::Exit;
             }
             Event::WindowEvent {
-                event: WindowEvent::CloseRequested | WindowEvent::Destroyed,
+                event: WindowEvent::CloseRequested,
                 ..
             } => {
-                tracing::info!("Window close or destroyed event received; saving state, clearing grants and exiting cleanly");
+                tracing::info!("Window close requested; saving state, clearing grants and exiting cleanly");
+                if let Some(ref mut tracker) = readiness_tracker {
+                    let action = tracker.on_user_close_requested();
+                    execute_readiness_action(action);
+                }
+                save_window_state_helper(&window, &loop_window_id, persist_state);
+                loop_native_service.clear_window(&loop_window_id);
+                *control_flow = ControlFlow::Exit;
+            }
+            Event::WindowEvent {
+                event: WindowEvent::Destroyed,
+                ..
+            } => {
+                tracing::info!("Window destroyed event received; saving state, clearing grants and exiting cleanly");
                 save_window_state_helper(&window, &loop_window_id, persist_state);
                 loop_native_service.clear_window(&loop_window_id);
                 *control_flow = ControlFlow::Exit;

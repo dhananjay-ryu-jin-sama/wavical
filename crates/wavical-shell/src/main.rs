@@ -4,7 +4,9 @@ use clap::Parser;
 use std::path::PathBuf;
 #[cfg(feature = "test-hooks")]
 use wavical_shell::TEST_HOOKS_BINARY_MARKER;
-use wavical_shell::{get_asset_root, load_packaged_window_config, run_with_config};
+use wavical_shell::{
+    get_asset_root, load_packaged_window_config_with_launch_context, run_with_config,
+};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -16,6 +18,14 @@ pub struct ShellCli {
     /// Root directory containing web application assets and `wavical-manifest.json`.
     #[arg(long)]
     pub asset_root: Option<PathBuf>,
+
+    /// Updater state directory passed by the launcher (validated against current_exe).
+    #[arg(long)]
+    pub updater_dir: Option<PathBuf>,
+
+    /// Installed version folder name passed by the launcher (validated against current_exe).
+    #[arg(long)]
+    pub installed_version: Option<String>,
 
     /// Ignored in packaged apps (read strictly from wavical-manifest.json).
     #[arg(long)]
@@ -116,7 +126,13 @@ fn main() {
         std::process::exit(1);
     }
 
-    let config = load_packaged_window_config(&asset_root);
+    let current_exe = std::env::current_exe().ok();
+    let config = load_packaged_window_config_with_launch_context(
+        &asset_root,
+        current_exe.as_deref(),
+        args.updater_dir.as_deref(),
+        args.installed_version.as_deref(),
+    );
 
     #[cfg(windows)]
     if let Some(ref aumid) = config.app_user_model_id {
@@ -125,6 +141,16 @@ fn main() {
 
     #[cfg(feature = "test-hooks")]
     match wavical_shell::maybe_dump_window_config_for_test_hooks(&config) {
+        Ok(true) => std::process::exit(0),
+        Ok(false) => {}
+        Err(err) => {
+            eprintln!("error: {err}");
+            std::process::exit(1);
+        }
+    }
+
+    #[cfg(feature = "test-hooks")]
+    match wavical_shell::readiness::maybe_run_test_hooks_readiness_scenario(&asset_root, &config) {
         Ok(true) => std::process::exit(0),
         Ok(false) => {}
         Err(err) => {
