@@ -41,3 +41,9 @@ test_app/
 # Node / npm
 node_modules/
 *.tgz
+
+# E2E bundle outputs and local test logs
+/out/
+/test-workspace.txt
+/test-audit.txt
+/e2e-build.txt

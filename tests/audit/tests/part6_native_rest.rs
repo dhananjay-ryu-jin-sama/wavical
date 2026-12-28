@@ -157,17 +157,28 @@ fn test_part6_single_instance_named_pipe_and_args() {
                 let unique_id = format!("audit-lock-{}", std::process::id());
                 let args1 = vec!["arg1".to_string(), "arg2".to_string()];
 
-                // Primary instance takes the lock
+                // Primary instance takes the lock and starts its listener
                 let primary =
                     check_single_instance(&unique_id, &args1).expect("primary lock check");
                 match primary {
-                    SingleInstance::Primary(server) => {
+                    SingleInstance::Primary(mut server) => {
+                        let (args_tx, args_rx) = std::sync::mpsc::channel();
+                        server.spawn_listener(move |received_args| {
+                            let _ = args_tx.send(received_args);
+                        });
+
                         // Secondary instance connects and forwards args
                         let args2 = vec!["opened_via_second_launch".to_string()];
                         let secondary =
                             check_single_instance(&unique_id, &args2).expect("secondary check");
                         assert!(matches!(secondary, SingleInstance::Secondary));
-                        server.stop();
+
+                        let delivered = args_rx
+                            .recv_timeout(std::time::Duration::from_secs(3))
+                            .expect("primary listener must receive exact forwarded args");
+                        assert_eq!(delivered, args2);
+
+                        server.stop_and_release();
                     }
                     _ => panic!("Expected SingleInstance::Primary"),
                 }
@@ -187,6 +198,69 @@ fn test_part6_single_instance_named_pipe_and_args() {
         Err(_) => {
             panic!(
                 "WATCHDOG TIMEOUT: test_part6_single_instance_named_pipe_and_args hung for >10s"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_part6_single_instance_primary_without_listener_returns_unresponsive() {
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<std::thread::Result<()>>();
+    let handle = std::thread::Builder::new()
+        .name("part6-single-instance-unresponsive-watchdog".to_string())
+        .spawn(move || {
+            let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let unique_id = format!("audit-lock-no-listener-{}", std::process::id());
+                let args1 = vec!["arg1".to_string()];
+
+                // Primary takes the lock and intentionally never starts a listener
+                let primary =
+                    check_single_instance(&unique_id, &args1).expect("primary lock check");
+                match primary {
+                    SingleInstance::Primary(server) => {
+                        let args2 = vec!["first_secondary_against_unlistening_primary".to_string()];
+                        let start = std::time::Instant::now();
+                        let secondary =
+                            check_single_instance(&unique_id, &args2).expect("secondary check");
+                        let elapsed = start.elapsed();
+
+                        assert!(
+                            matches!(secondary, SingleInstance::Unresponsive),
+                            "first secondary against primary with no listener must return Unresponsive"
+                        );
+                        assert!(
+                            elapsed >= std::time::Duration::from_millis(2500)
+                                && elapsed <= std::time::Duration::from_secs(5),
+                            "unresponsive secondary must return within deadline (took {:?})",
+                            elapsed
+                        );
+
+                        let stop_start = std::time::Instant::now();
+                        server.stop();
+                        drop(server);
+                        assert!(
+                            stop_start.elapsed() < std::time::Duration::from_millis(500),
+                            "stopping primary with no listener must return immediately"
+                        );
+                    }
+                    _ => panic!("Expected SingleInstance::Primary"),
+                }
+            }));
+            let _ = done_tx.send(res);
+        })
+        .expect("spawn watchdog worker");
+
+    match done_rx.recv_timeout(std::time::Duration::from_secs(10)) {
+        Ok(Ok(())) => {
+            let _ = handle.join();
+        }
+        Ok(Err(payload)) => {
+            let _ = handle.join();
+            std::panic::resume_unwind(payload);
+        }
+        Err(_) => {
+            panic!(
+                "WATCHDOG TIMEOUT: test_part6_single_instance_primary_without_listener_returns_unresponsive hung for >10s"
             );
         }
     }
