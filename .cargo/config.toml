@@ -1,0 +1,6 @@
+# Deliberate project setting (Phase 5.5 R5): link the MSVC C runtime statically
+# into all x86_64 Windows binaries so shipped executables do not import
+# VCRUNTIME140.dll / VCRUNTIME140_1.dll / MSVCP*.dll / api-ms-win-crt-*.dll on
+# clean Windows installs without the Visual C++ Redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

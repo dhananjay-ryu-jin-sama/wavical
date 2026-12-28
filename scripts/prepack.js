@@ -9,6 +9,27 @@ const { cleanTargetDir } = require("./clean-target");
 const { syncVersion } = require("./sync-version");
 const { verifyPackageDir } = require("./verify-package");
 
+const FORBIDDEN_RUSTFLAGS_ENV_VARS = [
+  "RUSTFLAGS",
+  "CARGO_ENCODED_RUSTFLAGS",
+  "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS",
+];
+
+/**
+ * Cargo ignores `[target.<triple>].rustflags` in `.cargo/config.toml` whenever
+ * `RUSTFLAGS` (or its encoded/target-specific variants) is present in the environment,
+ * even if set to an empty string. Refuse to run prepack so `+crt-static` is never bypassed.
+ */
+function assertNoRustflagsOverride(env = process.env) {
+  for (const name of FORBIDDEN_RUSTFLAGS_ENV_VARS) {
+    if (Object.prototype.hasOwnProperty.call(env, name) && env[name] !== undefined) {
+      throw new Error(
+        `Refusing prepack: environment variable ${name} is set, which overrides .cargo/config.toml (+crt-static). Unset ${name} before running prepack.`
+      );
+    }
+  }
+}
+
 function binaryFilename(base) {
   return process.platform === "win32" ? `${base}.exe` : base;
 }
@@ -196,9 +217,12 @@ function prepack({
   strict = false,
   allowDirty = process.env.WAVICAL_ALLOW_DIRTY === "1",
   npmCommand = process.env.npm_command,
+  env = process.env,
   runCheckedFn = runChecked,
   verifyPackageFn = verifyPackageDir,
 } = {}) {
+  assertNoRustflagsOverride(env);
+
   if (npmCommand === "publish") {
     console.log(
       "npm publish detected: skipping rebuild in prepack to preserve A10-audited binaries; running strict verification..."
@@ -250,7 +274,7 @@ function prepack({
       runCheckedFn(inv.cmd, inv.args, {
         cwd: rootDir,
         env: {
-          ...process.env,
+          ...env,
           WAVICAL_GIT_COMMIT: commit,
           WAVICAL_GIT_DIRTY: isDirty ? "true" : "false",
         },
@@ -273,13 +297,13 @@ function prepack({
     }
 
     // Optional WP5: sign npm package's own wavical*.exe binaries when WAVICAL_SIGN_NPM=1
-    if (process.env.WAVICAL_SIGN_NPM === "1" && process.platform === "win32") {
+    if (env.WAVICAL_SIGN_NPM === "1" && process.platform === "win32") {
       const wavicalCli = path.join(binDir, binaryFilename("wavical"));
       for (const inv of invocations) {
         const targetExe = path.join(binDir, binaryFilename(inv.binBase));
         console.log(`Signing ${targetExe}...`);
-        runCheckedFn(wavicalCli, ["sign", targetExe], { cwd: rootDir, env: process.env });
-        runCheckedFn(wavicalCli, ["verify-signature", targetExe], { cwd: rootDir, env: process.env });
+        runCheckedFn(wavicalCli, ["sign", targetExe], { cwd: rootDir, env });
+        runCheckedFn(wavicalCli, ["verify-signature", targetExe], { cwd: rootDir, env });
       }
     }
 
@@ -314,6 +338,8 @@ if (require.main === module) {
 }
 
 module.exports = {
+  FORBIDDEN_RUSTFLAGS_ENV_VARS,
+  assertNoRustflagsOverride,
   getPrepackBuildInvocations,
   prepack,
   validatePrepackBuildInvocations,

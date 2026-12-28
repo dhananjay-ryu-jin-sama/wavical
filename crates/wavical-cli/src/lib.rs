@@ -7,6 +7,7 @@ pub mod extractor;
 pub mod html_scan;
 pub mod nsis;
 pub mod package;
+pub mod pe_imports;
 pub mod runtime;
 mod sha256;
 pub mod signer;

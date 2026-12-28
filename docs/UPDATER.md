@@ -129,7 +129,7 @@ If a private key is **lost** (not compromised) and no `"next"` key was pre-embed
 
 ## 8. Manual End-to-End Test With Unmodified Production Build (GitHub Pre-Release)
 
-Because automated local-server tests use a throwaway `test-hooks` shell (`scripts/e2e-phase5-vm.ps1`) to redirect HTTPS update URLs to `127.0.0.1`, run this short manual test with the **unmodified production `wavical-shell.exe` and `wavical-launcher.exe`** before shipping a release:
+Because automated local-server tests use a throwaway `test-hooks` shell built by `scripts/e2e-phase5-build.ps1` and exercised on a clean VM by `scripts/e2e-phase5-vm.ps1` to redirect HTTPS update URLs to `127.0.0.1`, run this short manual test with the **unmodified production `wavical-shell.exe` and `wavical-launcher.exe`** before shipping a release:
 
 1. **Generate a throwaway release keypair** outside the repo:
    ```powershell

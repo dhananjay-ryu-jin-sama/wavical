@@ -112,7 +112,7 @@ Run on a clean Windows 10/11 VM with MSVC Build Tools, standard NSIS (`makensis.
 
 - [ ] Build release binaries (`cargo build --release -p wavical-cli -p wavical-launcher -p wavical-shell`).
 - [ ] Run full Rust verification (`cargo fmt --all --check`, `cargo clippy --workspace -- -D warnings`, `cargo test --workspace`, `cargo test -p wavical-audit -- --include-ignored`).
-- [ ] Run `scripts/e2e-phase5-vm.ps1 -Unsigned` (install `1.0.0` → signed update `1.0.1` → tampered `1.0.2` refused → crashing `1.0.3` 2-strike rollback → uninstall leftover diff check).
+- [ ] Build the self-contained E2E bundle on the dev PC (`powershell -ExecutionPolicy Bypass -File .\scripts\e2e-phase5-build.ps1 -Unsigned`), copy `out\e2e-phase5-bundle\` to a clean Windows 10/11 VM (Windows PowerShell 5.1 only, no Rust/Node/NSIS/VS), and run `powershell -ExecutionPolicy Bypass -File .\e2e-phase5-vm.ps1` (verifies bundle hashes, fixed-port PowerShell HTTP update server, signed update `1.0.1`, tampered & wrong-key `1.0.2` refusal, crashing `1.0.3` 2-strike rollback, `1.0.4` launcher self-update, portable `in-place` update, and real-window production `1.0.0` -> `1.0.5` install/upgrade/4x-restart/uninstall leftover diff check).
 - [ ] Run `scripts/attack-bench-phase5.ps1 -InstallerExe <setup.exe>` (planted `version.dll` in `Downloads\`, junction in `versions\`, `current` traversal, tampered shell/asset, special-character path `App & Test (日本語)`).
 - [ ] Manually test second Windows user on the same PC attempting to write into User 1's `%LOCALAPPDATA%\Programs\<appId>\` (verify Access Denied).
 - [ ] Manually test interactive upgrade and uninstall while the app is open (verify prompt and clean close).

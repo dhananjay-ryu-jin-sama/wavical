@@ -11,7 +11,9 @@ use wavical_protocol::validate_archive_entry_path;
 use zip::CompressionMethod;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
-use crate::{CliError, PackageArgs, codesign, find_wavical_shell, nsis, sha256, signer};
+use crate::{
+    CliError, PackageArgs, codesign, find_wavical_shell, nsis, pe_imports, sha256, signer,
+};
 
 /// Plan §1.8: warn when staged package size exceeds 100 MB (excluding AI models).
 pub const PACKAGE_SIZE_WARNING_BYTES: u64 = 100 * 1024 * 1024;
@@ -103,6 +105,8 @@ pub fn ensure_production_shell_binary(bin_path: &Path) -> Result<String, CliErro
             )));
         }
     }
+
+    let _ = pe_imports::ensure_no_dynamic_crt_imports(bin_path)?;
 
     Ok(hash)
 }
@@ -426,6 +430,7 @@ pub fn run_package_with_options(
         Some(p) => p.to_path_buf(),
         None => find_wavical_launcher()?,
     };
+    let _ = pe_imports::ensure_no_dynamic_crt_imports(&launcher_bin)?;
 
     let out_dir = project_root.join("out");
     let staging_dir = out_dir.join("staging");
@@ -571,6 +576,10 @@ pub fn run_package_with_options(
     fs::write(updater_dir.join("current"), current_bytes.as_bytes())?;
     total_staged_bytes = total_staged_bytes.saturating_add(current_bytes.len() as u64);
 
+    // Verify every staged executable (launcher, shell, bundled launcher, any extra .exe)
+    // links the C runtime statically (no vcruntime*, msvcp*, or api-ms-win-crt-* imports).
+    let _ = pe_imports::ensure_dir_has_no_dynamic_crt_exes(&staging_dir)?;
+
     if total_staged_bytes > PACKAGE_SIZE_WARNING_BYTES {
         eprintln!(
             "warning: staged package size ({:.1} MB) exceeds 100 MB limit",
@@ -688,6 +697,7 @@ pub fn run_package_with_options(
 
         if let Some(makensis) = nsis::find_makensis() {
             nsis::compile_nsis(&makensis, &nsis_script_path)?;
+            let _ = pe_imports::ensure_no_dynamic_crt_imports(&setup_path)?;
             if !args.unsigned {
                 codesign::sign_file(&setup_path, &sign_opts)?;
                 codesign::verify_signature(&setup_path, !sign_opts.allow_no_timestamp)?;

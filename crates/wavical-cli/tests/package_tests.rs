@@ -1327,3 +1327,285 @@ SectionEnd
         );
     }
 }
+
+/// Build a minimal valid PE32+ executable importing the given DLL names.
+fn make_minimal_pe64_with_imports(dlls: &[&str]) -> Vec<u8> {
+    let pe_off: usize = 0x80;
+    let opt_size: usize = 240;
+    let sec_table_off = pe_off + 24 + opt_size;
+    let raw_data_off: usize = 0x400;
+    let sec_va: u32 = 0x1000;
+
+    let mut rdata = Vec::new();
+    let std_rva = if dlls.is_empty() { 0u32 } else { sec_va };
+    if !dlls.is_empty() {
+        rdata.resize((dlls.len() + 1) * 20, 0);
+        for (i, dll) in dlls.iter().enumerate() {
+            let name_rva = sec_va + rdata.len() as u32;
+            rdata.extend_from_slice(dll.as_bytes());
+            rdata.push(0);
+            let d = i * 20;
+            rdata[d + 12..d + 16].copy_from_slice(&name_rva.to_le_bytes());
+            rdata[d + 16..d + 20].copy_from_slice(&1u32.to_le_bytes());
+        }
+    }
+
+    let mut buf = vec![0u8; raw_data_off + rdata.len()];
+    buf[0..2].copy_from_slice(b"MZ");
+    buf[0x3C..0x40].copy_from_slice(&(pe_off as u32).to_le_bytes());
+    buf[pe_off..pe_off + 4].copy_from_slice(b"PE\0\0");
+    buf[pe_off + 4..pe_off + 6].copy_from_slice(&0x8664u16.to_le_bytes());
+    buf[pe_off + 6..pe_off + 8].copy_from_slice(&1u16.to_le_bytes());
+    buf[pe_off + 20..pe_off + 22].copy_from_slice(&(opt_size as u16).to_le_bytes());
+
+    let opt_off = pe_off + 24;
+    buf[opt_off..opt_off + 2].copy_from_slice(&0x020Bu16.to_le_bytes());
+    buf[opt_off + 108..opt_off + 112].copy_from_slice(&16u32.to_le_bytes());
+    let dd_off = opt_off + 112;
+    if std_rva != 0 {
+        buf[dd_off + 8..dd_off + 12].copy_from_slice(&std_rva.to_le_bytes());
+        buf[dd_off + 12..dd_off + 16]
+            .copy_from_slice(&(((dlls.len() + 1) * 20) as u32).to_le_bytes());
+    }
+
+    buf[sec_table_off..sec_table_off + 6].copy_from_slice(b".rdata");
+    buf[sec_table_off + 8..sec_table_off + 12].copy_from_slice(&(rdata.len() as u32).to_le_bytes());
+    buf[sec_table_off + 12..sec_table_off + 16].copy_from_slice(&sec_va.to_le_bytes());
+    buf[sec_table_off + 16..sec_table_off + 20]
+        .copy_from_slice(&(rdata.len() as u32).to_le_bytes());
+    buf[sec_table_off + 20..sec_table_off + 24]
+        .copy_from_slice(&(raw_data_off as u32).to_le_bytes());
+    buf[raw_data_off..raw_data_off + rdata.len()].copy_from_slice(&rdata);
+    buf
+}
+
+#[test]
+fn test_package_rejects_dynamic_crt_shell_launcher_and_extra_exe() {
+    for bad_dll in [
+        "VCRUNTIME140.dll",
+        "VCRUNTIME140_1.dll",
+        "MSVCP140.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+    ] {
+        let dir = tempdir().unwrap();
+        let (clean_shell, clean_launcher) = create_dummy_project(dir.path());
+        let bad_exe = dir.path().join("test-bins").join("bad-crt.exe");
+        fs::write(
+            &bad_exe,
+            make_minimal_pe64_with_imports(&["KERNEL32.dll", bad_dll]),
+        )
+        .unwrap();
+
+        // 1. Dynamic CRT shell -> rejected
+        let err_shell = run_package_with_bins(
+            &PackageArgs {
+                dir: dir.path().to_path_buf(),
+                unsigned: true,
+                bundle_runtime: false,
+                portable_only: true,
+                offline_webview2: false,
+                previous_launcher_version: None,
+            },
+            Some(&bad_exe),
+            Some(&clean_launcher),
+        )
+        .unwrap_err();
+        assert!(
+            err_shell.to_string().contains(bad_dll),
+            "expected dynamic-CRT refusal for shell importing {bad_dll}, got: {err_shell}"
+        );
+
+        // 2. Dynamic CRT launcher -> rejected
+        let err_launcher = run_package_with_bins(
+            &PackageArgs {
+                dir: dir.path().to_path_buf(),
+                unsigned: true,
+                bundle_runtime: false,
+                portable_only: true,
+                offline_webview2: false,
+                previous_launcher_version: None,
+            },
+            Some(&clean_shell),
+            Some(&bad_exe),
+        )
+        .unwrap_err();
+        assert!(
+            err_launcher.to_string().contains(bad_dll),
+            "expected dynamic-CRT refusal for launcher importing {bad_dll}, got: {err_launcher}"
+        );
+
+        // 3. Extra shipped .exe inside dist/ with dynamic CRT -> rejected
+        let extra_exe = dir.path().join("dist").join("helper.exe");
+        fs::copy(&bad_exe, &extra_exe).unwrap();
+        let err_extra = run_package_with_bins(
+            &PackageArgs {
+                dir: dir.path().to_path_buf(),
+                unsigned: true,
+                bundle_runtime: false,
+                portable_only: true,
+                offline_webview2: false,
+                previous_launcher_version: None,
+            },
+            Some(&clean_shell),
+            Some(&clean_launcher),
+        )
+        .unwrap_err();
+        assert!(
+            err_extra.to_string().contains(bad_dll),
+            "expected dynamic-CRT refusal for extra dist/*.exe importing {bad_dll}, got: {err_extra}"
+        );
+    }
+}
+
+fn resolve_published_wavical_1_2_2_tarball(work_dir: &Path) -> Option<PathBuf> {
+    const A10_1_2_2_TGZ_SHA256: &str =
+        "2b2ed6d0b8ba32343453cb3bb68cd72bce0f09169b15bfce1bccd82b7c7280c3";
+    const CACACHE_SHA512_HEX: &str = "de4bc7875761001624d81c41aec80e94c4496209a3b3b9b31bf89d913fc5ddff21c6e958ef47326f19766f21a172c713b9a095f08288408448ea1a0dd2079134";
+
+    if let Ok(explicit) = std::env::var("WAVICAL_1_2_2_TARBALL") {
+        let p = PathBuf::from(explicit);
+        if p.is_file() && sha256_hex(&fs::read(&p).ok()?) == A10_1_2_2_TGZ_SHA256 {
+            return Some(p);
+        }
+    }
+
+    // Check local npm _cacache content store (works offline inside sandbox)
+    let mut cache_roots = Vec::new();
+    if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
+        cache_roots.push(PathBuf::from(local_app_data).join("npm-cache"));
+    }
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        cache_roots.push(PathBuf::from(home).join(".npm"));
+    }
+    for cache_root in cache_roots {
+        let candidate = cache_root
+            .join("_cacache")
+            .join("content-v2")
+            .join("sha512")
+            .join(&CACACHE_SHA512_HEX[0..2])
+            .join(&CACACHE_SHA512_HEX[2..4])
+            .join(&CACACHE_SHA512_HEX[4..]);
+        if candidate.is_file()
+            && let Ok(bytes) = fs::read(&candidate)
+            && sha256_hex(&bytes) == A10_1_2_2_TGZ_SHA256
+        {
+            return Some(candidate);
+        }
+    }
+
+    // Fall back to `npm pack wavical@1.2.2` when online
+    let npm_out = if cfg!(windows) {
+        std::process::Command::new("cmd.exe")
+            .args(["/d", "/s", "/c", "npm", "pack", "wavical@1.2.2", "--silent"])
+            .current_dir(work_dir)
+            .output()
+            .ok()?
+    } else {
+        std::process::Command::new("npm")
+            .args(["pack", "wavical@1.2.2", "--silent"])
+            .current_dir(work_dir)
+            .output()
+            .ok()?
+    };
+    if !npm_out.status.success() {
+        return None;
+    }
+    let tgz_name = String::from_utf8_lossy(&npm_out.stdout)
+        .lines()
+        .last()?
+        .trim()
+        .to_string();
+    let tgz_path = work_dir.join(tgz_name);
+    if tgz_path.is_file()
+        && let Ok(bytes) = fs::read(&tgz_path)
+        && sha256_hex(&bytes) == A10_1_2_2_TGZ_SHA256
+    {
+        return Some(tgz_path);
+    }
+    None
+}
+
+#[test]
+fn test_package_rejects_published_wavical_1_2_2_binaries() {
+    use wavical_cli::pe_imports::ensure_no_dynamic_crt_imports;
+
+    let work = tempdir().unwrap();
+    let Some(tgz_path) = resolve_published_wavical_1_2_2_tarball(work.path()) else {
+        eprintln!(
+            "NOTE: published wavical@1.2.2 tarball unavailable offline and not in npm cache; skipping live 1.2.2 check"
+        );
+        return;
+    };
+
+    let extract_dir = work.path().join("extracted");
+    fs::create_dir_all(&extract_dir).unwrap();
+    let tar_status = std::process::Command::new("tar")
+        .args([
+            "-xzf",
+            &tgz_path.to_string_lossy(),
+            "-C",
+            &extract_dir.to_string_lossy(),
+        ])
+        .status()
+        .expect("extract wavical@1.2.2 tarball");
+    assert!(
+        tar_status.success(),
+        "tar extraction of wavical@1.2.2 failed"
+    );
+
+    let bin_dir = extract_dir.join("package").join("bin");
+    let expected_a10_hashes = [
+        (
+            "wavical.exe",
+            "24939acc790e7637db503cf09e7161844e57c7282b8debd471fa1e82749295e3",
+        ),
+        (
+            "wavical-shell.exe",
+            "678fac52072ad528d8beafa6971b4c159bd9b849cfac2b01409997c9c7980b98",
+        ),
+        (
+            "wavical-shell-dev.exe",
+            "75535c6e6035c0ac0f583cc8e8110e1b8e764aaccf3cb663e2fa522974aefbf6",
+        ),
+    ];
+
+    for (name, expected_sha) in expected_a10_hashes {
+        let exe_path = bin_dir.join(name);
+        assert!(exe_path.is_file(), "missing published 1.2.2 binary {name}");
+        assert_eq!(
+            sha256_hex(&fs::read(&exe_path).unwrap()),
+            expected_sha,
+            "{name} SHA-256 must match audited A10_release_1.2.2"
+        );
+        let err = ensure_no_dynamic_crt_imports(&exe_path).expect_err(&format!(
+            "published wavical@1.2.2 {name} MUST fail static CRT check"
+        ));
+        let msg = err.to_string();
+        assert!(
+            msg.contains("VCRUNTIME140") || msg.contains("api-ms-win-crt-"),
+            "expected VCRUNTIME140 / api-ms-win-crt- error for published 1.2.2 {name}, got: {msg}"
+        );
+    }
+
+    // End-to-end `wavical package` must refuse published wavical@1.2.2 production shell
+    let proj_dir = tempdir().unwrap();
+    let (_clean_shell, clean_launcher) = create_dummy_project(proj_dir.path());
+    let old_prod_shell = bin_dir.join("wavical-shell.exe");
+    let pkg_err = run_package_with_bins(
+        &PackageArgs {
+            dir: proj_dir.path().to_path_buf(),
+            unsigned: true,
+            bundle_runtime: false,
+            portable_only: true,
+            offline_webview2: false,
+            previous_launcher_version: None,
+        },
+        Some(&old_prod_shell),
+        Some(&clean_launcher),
+    )
+    .expect_err("wavical package MUST refuse published wavical@1.2.2 wavical-shell.exe");
+    assert!(
+        pkg_err.to_string().contains("VCRUNTIME140"),
+        "expected VCRUNTIME140 refusal from wavical package, got: {pkg_err}"
+    );
+}

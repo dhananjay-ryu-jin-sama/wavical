@@ -2,6 +2,7 @@
 
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -9,6 +10,8 @@ const { describe, it } = require("node:test");
 
 const { cleanTargetDir } = require("./clean-target");
 const {
+  FORBIDDEN_RUSTFLAGS_ENV_VARS,
+  assertNoRustflagsOverride,
   getPrepackBuildInvocations,
   prepack,
   validatePrepackBuildInvocations,
@@ -18,7 +21,9 @@ const {
   DEV_BINARY_MARKERS,
   TEST_HOOKS_BINARY_MARKERS,
   TEST_PROBE_BINARY_MARKERS,
+  checkNoDynamicCrtImports,
   parseA10HashesFromMarkdown,
+  readPeImports,
   verifyPackageDir,
 } = require("./verify-package");
 
@@ -44,6 +49,7 @@ function buildFakeBinSet(
     devMarker = DEV_BINARY_MARKERS[0],
     launcherVersion = "wavical-launcher 1.2.0 (deadbee)",
     packageHelpExit = 0,
+    dynamicCrtFor = [],
   }
 ) {
   const cliName = process.platform === "win32" ? "wavical.exe" : "wavical";
@@ -139,10 +145,16 @@ function buildFakeBinSet(
       }
     }
 
-    execFileSync("rustc", [fakeCliRs, "-o", cliPath], { stdio: "pipe" });
-    execFileSync("rustc", [fakeShellRs, "-o", shellPath], { stdio: "pipe" });
-    execFileSync("rustc", [fakeDevShellRs, "-o", devShellPath], { stdio: "pipe" });
-    execFileSync("rustc", [fakeLauncherRs, "-o", launcherPath], { stdio: "pipe" });
+    const compileFake = (srcRs, outExe, key) => {
+      const rustcArgs = dynamicCrtFor.includes(key)
+        ? [srcRs, "-o", outExe]
+        : ["-C", "target-feature=+crt-static", srcRs, "-o", outExe];
+      execFileSync("rustc", rustcArgs, { stdio: "pipe" });
+    };
+    compileFake(fakeCliRs, cliPath, "cli");
+    compileFake(fakeShellRs, shellPath, "shell");
+    compileFake(fakeDevShellRs, devShellPath, "devShell");
+    compileFake(fakeLauncherRs, launcherPath, "launcher");
   } else {
     createFakeExecutable(
       cliPath,
@@ -330,6 +342,34 @@ describe("scripts/prepack.js", () => {
         ]),
       /must not enable dev-shell feature/
     );
+  });
+
+  it("refuses to run prepack when RUSTFLAGS or cargo rustflags overrides are set", () => {
+    for (const varName of FORBIDDEN_RUSTFLAGS_ENV_VARS) {
+      assert.throws(
+        () => assertNoRustflagsOverride({ [varName]: "-C opt-level=2" }),
+        new RegExp(`Refusing prepack.*${varName}`)
+      );
+      assert.throws(
+        () => assertNoRustflagsOverride({ [varName]: "" }),
+        new RegExp(`Refusing prepack.*${varName}`)
+      );
+      assert.throws(
+        () =>
+          prepack({
+            rootDir: ROOT_DIR,
+            env: { [varName]: "-C target-feature=-crt-static" },
+            runCheckedFn: () => {
+              throw new Error("must not invoke cargo when RUSTFLAGS is set");
+            },
+            verifyPackageFn: () => {
+              throw new Error("must not verify when RUSTFLAGS is set");
+            },
+          }),
+        new RegExp(`Refusing prepack.*${varName}`)
+      );
+    }
+    assert.doesNotThrow(() => assertNoRustflagsOverride({ PATH: "C:\\Windows" }));
   });
 
   it("invokes prepack with mocked runner and verifies separate shell builds", () => {
@@ -905,6 +945,345 @@ describe("scripts/verify-package.js", () => {
       assert.equal(strictOk.version, "1.2.0");
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
+    }
+  });
+
+  it("rejects PE executables importing vcruntime*, msvcp*, or api-ms-win-crt-* across CLI, shells, launcher, and extra shipped exes", () => {
+    function buildMinimalPe64(dlls) {
+      const peOff = 0x80;
+      const optSize = 240;
+      const secTableOff = peOff + 24 + optSize;
+      const rawDataOff = 0x400;
+      const secVa = 0x1000;
+      const chunks = [];
+      const tableSize = (dlls.length + 1) * 20;
+      const table = Buffer.alloc(tableSize);
+      let cursor = tableSize;
+      for (let i = 0; i < dlls.length; i++) {
+        const nameBuf = Buffer.from(`${dlls[i]}\0`, "ascii");
+        const nameRva = secVa + cursor;
+        table.writeUInt32LE(nameRva, i * 20 + 12);
+        table.writeUInt32LE(1, i * 20 + 16);
+        chunks.push(nameBuf);
+        cursor += nameBuf.length;
+      }
+      const rdata = Buffer.concat([table, ...chunks]);
+      const buf = Buffer.alloc(rawDataOff + rdata.length);
+      buf.write("MZ", 0, "ascii");
+      buf.writeUInt32LE(peOff, 0x3c);
+      buf.write("PE\0\0", peOff, "ascii");
+      buf.writeUInt16LE(0x8664, peOff + 4);
+      buf.writeUInt16LE(1, peOff + 6);
+      buf.writeUInt16LE(optSize, peOff + 20);
+      const optOff = peOff + 24;
+      buf.writeUInt16LE(0x020b, optOff);
+      buf.writeUInt32LE(16, optOff + 108);
+      const ddOff = optOff + 112;
+      buf.writeUInt32LE(secVa, ddOff + 8);
+      buf.writeUInt32LE(tableSize, ddOff + 12);
+      buf.write(".rdata", secTableOff, "ascii");
+      buf.writeUInt32LE(rdata.length, secTableOff + 8);
+      buf.writeUInt32LE(secVa, secTableOff + 12);
+      buf.writeUInt32LE(rdata.length, secTableOff + 16);
+      buf.writeUInt32LE(rawDataOff, secTableOff + 20);
+      rdata.copy(buf, rawDataOff);
+      return buf;
+    }
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "wavical-pe-crt-test-"));
+    try {
+      const cleanExe = path.join(tmp, "clean.exe");
+      fs.writeFileSync(cleanExe, buildMinimalPe64(["KERNEL32.dll", "USER32.dll"]));
+      assert.deepEqual(readPeImports(cleanExe), ["KERNEL32.dll", "USER32.dll"]);
+      assert.doesNotThrow(() => checkNoDynamicCrtImports(cleanExe));
+
+      for (const badDll of [
+        "VCRUNTIME140.dll",
+        "VCRUNTIME140_1.dll",
+        "MSVCP140.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+      ]) {
+        const badExe = path.join(tmp, `bad-${badDll}.exe`);
+        fs.writeFileSync(badExe, buildMinimalPe64(["KERNEL32.dll", badDll]));
+        assert.throws(
+          () => checkNoDynamicCrtImports(badExe),
+          new RegExp(`Dynamic C runtime import detected.*${badDll}`)
+        );
+      }
+
+      // Verify verifyPackageDir fails if ANY of CLI, prod shell, dev shell, launcher, or an extra bin/*.exe has dynamic CRT
+      const validCliHelp =
+        "Usage: wavical <COMMAND>\n\nCommands:\n  init\n  dev\n  dev-safe\n  dev-ultra-safe\n  allowlist\n  vendor\n  build\n  package\n  help";
+      const validProdHelp = "Options:\n  --network-mode <M>\n  --remote-url <U>";
+      const validDevHelp =
+        "Options:\n  --dev\n  --dev-url <U>\n  --record\n  --network-mode <M>\n  --remote-url <U>\n  --remote-debugging-port <P>";
+
+      if (process.platform === "win32") {
+        for (const targetKey of ["cli", "shell", "devShell", "launcher"]) {
+          const pkgTmp = path.join(tmp, `pkg-${targetKey}`);
+          const binDir = setupTempPkgDir(pkgTmp);
+          buildFakeBinSet(pkgTmp, binDir, {
+            cliHelp: validCliHelp,
+            prodShellHelp: validProdHelp,
+            devShellHelp: validDevHelp,
+            dynamicCrtFor: [targetKey],
+          });
+          assert.throws(
+            () =>
+              verifyPackageDir({
+                packageDir: pkgTmp,
+                expectedCommit: "deadbee",
+                writeChecksums: false,
+                skipPreviousCheck: true,
+                skipDocsCheck: true,
+                skipA10Check: true,
+              }),
+            /Dynamic C runtime import detected.*(VCRUNTIME140|api-ms-win-crt-)/i
+          );
+        }
+      }
+
+      // Extra shipped .exe inside bin/ must also be checked and rejected
+      const extraPkgTmp = path.join(tmp, "pkg-extra-exe");
+      const extraBinDir = setupTempPkgDir(extraPkgTmp);
+      buildFakeBinSet(extraPkgTmp, extraBinDir, {
+        cliHelp: validCliHelp,
+        prodShellHelp: validProdHelp,
+        devShellHelp: validDevHelp,
+      });
+      fs.writeFileSync(
+        path.join(extraBinDir, "extra-tool.exe"),
+        buildMinimalPe64(["KERNEL32.dll", "MSVCP140.dll"])
+      );
+      assert.throws(
+        () =>
+          verifyPackageDir({
+            packageDir: extraPkgTmp,
+            expectedCommit: "deadbee",
+            writeChecksums: false,
+            skipPreviousCheck: true,
+            skipDocsCheck: true,
+            skipA10Check: true,
+          }),
+        /Dynamic C runtime import detected.*extra-tool\.exe.*MSVCP140\.dll/
+      );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
+    }
+  });
+
+  it("fails on the published wavical@1.2.2 binaries (VCRUNTIME140 / api-ms-win-crt-* imports)", (t) => {
+    const A10_1_2_2_TGZ_SHA256 =
+      "2b2ed6d0b8ba32343453cb3bb68cd72bce0f09169b15bfce1bccd82b7c7280c3";
+    const CACACHE_SHA512_HEX =
+      "de4bc7875761001624d81c41aec80e94c4496209a3b3b9b31bf89d913fc5ddff21c6e958ef47326f19766f21a172c713b9a095f08288408448ea1a0dd2079134";
+    const sha256File = (p) =>
+      crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex");
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "wavical-122-crt-"));
+    try {
+      let tgzPath = null;
+      if (process.env.WAVICAL_1_2_2_TARBALL && fs.existsSync(process.env.WAVICAL_1_2_2_TARBALL)) {
+        if (sha256File(process.env.WAVICAL_1_2_2_TARBALL) === A10_1_2_2_TGZ_SHA256) {
+          tgzPath = process.env.WAVICAL_1_2_2_TARBALL;
+        }
+      }
+      if (!tgzPath) {
+        const cacheRoots = [];
+        if (process.env.LOCALAPPDATA) {
+          cacheRoots.push(path.join(process.env.LOCALAPPDATA, "npm-cache"));
+        }
+        if (process.env.HOME || process.env.USERPROFILE) {
+          cacheRoots.push(path.join(process.env.HOME || process.env.USERPROFILE, ".npm"));
+        }
+        for (const root of cacheRoots) {
+          const candidate = path.join(
+            root,
+            "_cacache",
+            "content-v2",
+            "sha512",
+            CACACHE_SHA512_HEX.slice(0, 2),
+            CACACHE_SHA512_HEX.slice(2, 4),
+            CACACHE_SHA512_HEX.slice(4)
+          );
+          if (fs.existsSync(candidate) && sha256File(candidate) === A10_1_2_2_TGZ_SHA256) {
+            tgzPath = candidate;
+            break;
+          }
+        }
+      }
+      if (!tgzPath) {
+        try {
+          const out =
+            process.platform === "win32"
+              ? execFileSync("cmd.exe", ["/d", "/s", "/c", "npm", "pack", "wavical@1.2.2", "--silent"], {
+                  cwd: tmp,
+                  encoding: "utf8",
+                  stdio: ["ignore", "pipe", "pipe"],
+                })
+              : execFileSync("npm", ["pack", "wavical@1.2.2", "--silent"], {
+                  cwd: tmp,
+                  encoding: "utf8",
+                  stdio: ["ignore", "pipe", "pipe"],
+                });
+          const fname = out.trim().split(/\r?\n/).pop().trim();
+          const downloaded = path.join(tmp, fname);
+          if (fs.existsSync(downloaded) && sha256File(downloaded) === A10_1_2_2_TGZ_SHA256) {
+            tgzPath = downloaded;
+          }
+        } catch {
+          // Offline without cache
+        }
+      }
+
+      if (!tgzPath) {
+        t.skip("published wavical@1.2.2 tarball not available offline or in npm cache");
+        return;
+      }
+
+      const extractDir = path.join(tmp, "unpacked");
+      fs.mkdirSync(extractDir, { recursive: true });
+      execFileSync("tar", ["-xzf", tgzPath, "-C", extractDir], { stdio: "pipe" });
+      const pkgDir = path.join(extractDir, "package");
+      const binDir = path.join(pkgDir, "bin");
+
+      const expectedHashes = {
+        "wavical.exe": "24939acc790e7637db503cf09e7161844e57c7282b8debd471fa1e82749295e3",
+        "wavical-shell.exe": "678fac52072ad528d8beafa6971b4c159bd9b849cfac2b01409997c9c7980b98",
+        "wavical-shell-dev.exe": "75535c6e6035c0ac0f583cc8e8110e1b8e764aaccf3cb663e2fa522974aefbf6",
+      };
+
+      for (const [name, expectedSha] of Object.entries(expectedHashes)) {
+        const exePath = path.join(binDir, name);
+        assert.ok(fs.existsSync(exePath), `missing published 1.2.2 binary ${name}`);
+        assert.equal(sha256File(exePath), expectedSha, `${name} SHA-256 mismatch vs A10_release_1.2.2`);
+        assert.throws(
+          () => checkNoDynamicCrtImports(exePath),
+          /Dynamic C runtime import detected.*VCRUNTIME140/i,
+          `published wavical@1.2.2 ${name} MUST fail checkNoDynamicCrtImports`
+        );
+      }
+
+      // Add a stub launcher so verifyPackageDir reaches the PE import check on the 1.2.2 package
+      if (process.platform === "win32") {
+        fs.copyFileSync(path.join(binDir, "wavical.exe"), path.join(binDir, "wavical-launcher.exe"));
+        assert.throws(
+          () =>
+            verifyPackageDir({
+              packageDir: pkgDir,
+              expectedCommit: "c111dab",
+              writeChecksums: false,
+              skipPreviousCheck: true,
+              skipDocsCheck: true,
+              skipA10Check: true,
+            }),
+          /Dynamic C runtime import detected.*VCRUNTIME140/i
+        );
+      }
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
+    }
+  });
+});
+
+describe("scripts/e2e-phase5-build.ps1 and scripts/e2e-phase5-vm.ps1", () => {
+  it("keeps e2e-phase5-vm.ps1 free of dev-tool dependencies and parses cleanly in Windows PowerShell 5.1", (t) => {
+    const buildPs1 = path.join(__dirname, "e2e-phase5-build.ps1");
+    const vmPs1 = path.join(__dirname, "e2e-phase5-vm.ps1");
+    assert.ok(fs.existsSync(buildPs1), "scripts/e2e-phase5-build.ps1 must exist");
+    assert.ok(fs.existsSync(vmPs1), "scripts/e2e-phase5-vm.ps1 must exist");
+
+    const vmSrc = fs.readFileSync(vmPs1, "utf8");
+    // Strip comment blocks/lines so doc comments explaining "No Rust, Node, NSIS" do not false-positive
+    const vmCodeOnly = vmSrc
+      .replace(/<#[\s\S]*?#>/g, "")
+      .split(/\r?\n/)
+      .filter((l) => !l.trim().startsWith("#"))
+      .join("\n");
+
+    for (const forbidden of [/\bcargo\b/i, /\brustc\b/i, /\bnode\b/i, /\bmakensis\b/i, /\bvcvars/i]) {
+      assert.equal(
+        forbidden.test(vmCodeOnly),
+        false,
+        `e2e-phase5-vm.ps1 must not invoke dev tool matching ${forbidden}`
+      );
+    }
+
+    assert.match(vmSrc, /TcpListener/, "e2e-phase5-vm.ps1 must implement its update server in PowerShell");
+    assert.match(vmSrc, /VCRUNTIME140\.dll/, "e2e-phase5-vm.ps1 must report VCRUNTIME140.dll presence");
+    assert.match(vmSrc, /MainWindowHandle/, "e2e-phase5-vm.ps1 must verify real production window appears");
+
+    if (process.platform !== "win32") {
+      t.skip("Windows PowerShell 5.1 AST parser check only runs on Windows");
+      return;
+    }
+    const winPs = path.join(
+      process.env.SystemRoot || "C:\\Windows",
+      "System32",
+      "WindowsPowerShell",
+      "v1.0",
+      "powershell.exe"
+    );
+    const astCheck =
+      "$ErrorActionPreference='Stop'; foreach ($p in @($env:P1, $env:P2)) { $tokens = $null; $errs = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($p, [ref]$tokens, [ref]$errs); if ($errs.Count -gt 0) { throw ('Parse errors in ' + $p + ': ' + ($errs | Out-String)) } }; Write-Output 'PS51_AST_OK'";
+    const out = execFileSync(winPs, ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", astCheck], {
+      encoding: "utf8",
+      env: { ...process.env, P1: buildPs1, P2: vmPs1 },
+    });
+    assert.match(out, /PS51_AST_OK/);
+
+    // Also exercise Write-MachineDiagnostics, Start-PowerShellUpdateServer, and port-in-use failure live in PS 5.1
+    const mDiag = vmSrc.match(/function Write-MachineDiagnostics \{[\s\S]*?\r?\n\}/);
+    const mSrv = vmSrc.match(
+      /function Start-PowerShellUpdateServer \{[\s\S]*?\r?\n\}\r?\n\r?\nfunction Stop-PowerShellUpdateServer \{[\s\S]*?\r?\n\}/
+    );
+    assert.ok(mDiag && mSrv, "expected diagnostics and update-server functions in e2e-phase5-vm.ps1");
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "wavical-ps51-srv-"));
+    try {
+      fs.mkdirSync(path.join(tmp, "1.0.1"), { recursive: true });
+      fs.writeFileSync(path.join(tmp, "1.0.1", "manifest.json"), JSON.stringify({ ok: true }), "utf8");
+      const probePs1 = path.join(tmp, "probe.ps1");
+      fs.writeFileSync(
+        probePs1,
+        [
+          '$ErrorActionPreference = "Stop"',
+          '$ProgressPreference = "SilentlyContinue"',
+          mDiag[0],
+          mSrv[0],
+          "Write-MachineDiagnostics",
+          "$port = 18431",
+          "$srv = $null",
+          "try {",
+          "  $srv = Start-PowerShellUpdateServer -RootDir $env:TROOT -Port $port",
+          "  $wc = New-Object System.Net.WebClient",
+          '  try { $body = $wc.DownloadString("http://127.0.0.1:$port/1.0.1/manifest.json") } finally { $wc.Dispose() }',
+          '  Write-Host ("PS51_HTTP_OK body=" + $body)',
+          "  $caught = $false",
+          "  try {",
+          "    $null = Start-PowerShellUpdateServer -RootDir $env:TROOT -Port $port",
+          "  } catch {",
+          "    $caught = $true",
+          '    Write-Host ("PS51_PORT_CONFLICT_OK: " + $_.Exception.Message)',
+          "  }",
+          '  if (-not $caught) { throw "Expected port conflict failure" }',
+          "} finally {",
+          "  Stop-PowerShellUpdateServer -Server $srv",
+          "}",
+        ].join("\r\n"),
+        "utf8"
+      );
+      const liveOut = execFileSync(winPs, ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", probePs1], {
+        encoding: "utf8",
+        env: { ...process.env, TROOT: tmp },
+      });
+      assert.match(liveOut, /Windows Version:/);
+      assert.match(liveOut, /WebView2 Version:/);
+      assert.match(liveOut, /VCRUNTIME140\.dll:/);
+      assert.match(liveOut, /PS51_HTTP_OK body=\{"ok":true\}/);
+      assert.match(liveOut, /PS51_PORT_CONFLICT_OK: Fixed update server port 18431/);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
 });

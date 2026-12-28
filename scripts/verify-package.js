@@ -76,6 +76,289 @@ const TEST_HOOKS_BINARY_MARKERS = [
   "--ignore-certificate-errors-spki-list",
 ];
 
+const FORBIDDEN_CRT_DLL_PREFIXES = [
+  "vcruntime",
+  "msvcp",
+  "api-ms-win-crt-",
+];
+
+function isForbiddenCrtDll(dllName) {
+  const lower = String(dllName || "").trim().toLowerCase();
+  return FORBIDDEN_CRT_DLL_PREFIXES.some((prefix) => lower.startsWith(prefix));
+}
+
+function readPeImports(filePath) {
+  const buf = fs.readFileSync(filePath);
+  if (buf.length < 64 || buf[0] !== 0x4d || buf[1] !== 0x5a) {
+    throw new Error(`Invalid PE executable "${filePath}": missing MZ DOS header`);
+  }
+  const peOffset = buf.readUInt32LE(0x3c);
+  if (peOffset + 24 > buf.length) {
+    throw new Error(`Invalid PE executable "${filePath}": truncated PE header offset`);
+  }
+  if (
+    buf[peOffset] !== 0x50 ||
+    buf[peOffset + 1] !== 0x45 ||
+    buf[peOffset + 2] !== 0x00 ||
+    buf[peOffset + 3] !== 0x00
+  ) {
+    throw new Error(`Invalid PE executable "${filePath}": missing PE\\0\\0 signature`);
+  }
+
+  const numberOfSections = buf.readUInt16LE(peOffset + 6);
+  const sizeOfOptionalHeader = buf.readUInt16LE(peOffset + 20);
+  const optOffset = peOffset + 24;
+  if (optOffset + sizeOfOptionalHeader > buf.length || sizeOfOptionalHeader < 2) {
+    throw new Error(`Invalid PE executable "${filePath}": truncated optional header`);
+  }
+
+  const magic = buf.readUInt16LE(optOffset);
+  let imageBase;
+  let numRvaOffset;
+  let dataDirsOffset;
+  if (magic === 0x010b) {
+    // PE32
+    if (sizeOfOptionalHeader < 96) {
+      throw new Error(`Invalid PE32 executable "${filePath}": optional header too small`);
+    }
+    imageBase = BigInt(buf.readUInt32LE(optOffset + 28));
+    numRvaOffset = optOffset + 92;
+    dataDirsOffset = optOffset + 96;
+  } else if (magic === 0x020b) {
+    // PE32+
+    if (sizeOfOptionalHeader < 112) {
+      throw new Error(`Invalid PE32+ executable "${filePath}": optional header too small`);
+    }
+    imageBase = buf.readBigUInt64LE(optOffset + 24);
+    numRvaOffset = optOffset + 108;
+    dataDirsOffset = optOffset + 112;
+  } else {
+    throw new Error(
+      `Invalid PE executable "${filePath}": unsupported optional header magic 0x${magic.toString(16)}`
+    );
+  }
+
+  const numDataDirs = Math.min(buf.readUInt32LE(numRvaOffset), 16);
+  const sectionsOffset = optOffset + sizeOfOptionalHeader;
+  if (sectionsOffset + numberOfSections * 40 > buf.length) {
+    throw new Error(`Invalid PE executable "${filePath}": truncated section table`);
+  }
+
+  const sections = [];
+  for (let i = 0; i < numberOfSections; i++) {
+    const off = sectionsOffset + i * 40;
+    sections.push({
+      virtualSize: buf.readUInt32LE(off + 8),
+      virtualAddress: buf.readUInt32LE(off + 12),
+      sizeOfRawData: buf.readUInt32LE(off + 16),
+      pointerToRawData: buf.readUInt32LE(off + 20),
+    });
+  }
+
+  function rvaToOffset(rva) {
+    for (const sec of sections) {
+      const span = Math.max(sec.virtualSize, sec.sizeOfRawData);
+      if (rva >= sec.virtualAddress && rva < sec.virtualAddress + span) {
+        const delta = rva - sec.virtualAddress;
+        if (delta < sec.sizeOfRawData) {
+          const fileOff = sec.pointerToRawData + delta;
+          if (fileOff < buf.length) {
+            return fileOff;
+          }
+        }
+      }
+    }
+    return -1;
+  }
+
+  function readAsciiCString(startOff) {
+    if (startOff < 0 || startOff >= buf.length) {
+      return null;
+    }
+    const maxEnd = Math.min(buf.length, startOff + 512);
+    let end = startOff;
+    while (end < maxEnd && buf[end] !== 0) {
+      end += 1;
+    }
+    if (end >= maxEnd) {
+      return null;
+    }
+    return buf.toString("ascii", startOff, end);
+  }
+
+  const imports = [];
+  const seenLower = new Set();
+  function recordDll(name) {
+    if (!name) return;
+    const key = name.toLowerCase();
+    if (!seenLower.has(key)) {
+      seenLower.add(key);
+      imports.push(name);
+    }
+  }
+
+  // Standard Import Directory Table (IMAGE_DIRECTORY_ENTRY_IMPORT = index 1)
+  if (numDataDirs > 1 && dataDirsOffset + 16 <= optOffset + sizeOfOptionalHeader) {
+    const importRva = buf.readUInt32LE(dataDirsOffset + 8);
+    if (importRva !== 0) {
+      let off = rvaToOffset(importRva);
+      if (off < 0) {
+        throw new Error(`Invalid PE executable "${filePath}": unmapped import table RVA 0x${importRva.toString(16)}`);
+      }
+      for (let count = 0; count < 4096 && off + 20 <= buf.length; count += 1) {
+        const origFirstThunk = buf.readUInt32LE(off);
+        const timeDateStamp = buf.readUInt32LE(off + 4);
+        const forwarderChain = buf.readUInt32LE(off + 8);
+        const nameRva = buf.readUInt32LE(off + 12);
+        const firstThunk = buf.readUInt32LE(off + 16);
+        if (
+          origFirstThunk === 0 &&
+          timeDateStamp === 0 &&
+          forwarderChain === 0 &&
+          nameRva === 0 &&
+          firstThunk === 0
+        ) {
+          break;
+        }
+        if (nameRva !== 0) {
+          const dllName = readAsciiCString(rvaToOffset(nameRva));
+          if (dllName === null) {
+            throw new Error(`Invalid PE executable "${filePath}": unreadable import DLL name at RVA 0x${nameRva.toString(16)}`);
+          }
+          recordDll(dllName);
+        }
+        off += 20;
+      }
+    }
+  }
+
+  // Delay-Load Import Directory Table (IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT = index 13)
+  if (numDataDirs > 13 && dataDirsOffset + 14 * 8 <= optOffset + sizeOfOptionalHeader) {
+    const delayRva = buf.readUInt32LE(dataDirsOffset + 13 * 8);
+    if (delayRva !== 0) {
+      let off = rvaToOffset(delayRva);
+      if (off < 0) {
+        throw new Error(`Invalid PE executable "${filePath}": unmapped delay-import table RVA 0x${delayRva.toString(16)}`);
+      }
+      for (let count = 0; count < 4096 && off + 32 <= buf.length; count += 1) {
+        const attrs = buf.readUInt32LE(off);
+        const szNameVal = buf.readUInt32LE(off + 4);
+        const hmod = buf.readUInt32LE(off + 8);
+        const iat = buf.readUInt32LE(off + 12);
+        if (attrs === 0 && szNameVal === 0 && hmod === 0 && iat === 0) {
+          break;
+        }
+        if (szNameVal !== 0) {
+          let nameRva;
+          if ((attrs & 1) !== 0) {
+            nameRva = szNameVal;
+          } else {
+            const diff = BigInt(szNameVal) - imageBase;
+            nameRva = diff >= 0n && diff <= 0xffffffffn ? Number(diff) : -1;
+          }
+          const dllName = nameRva >= 0 ? readAsciiCString(rvaToOffset(nameRva)) : null;
+          if (dllName === null) {
+            throw new Error(`Invalid PE executable "${filePath}": unreadable delay-import DLL name`);
+          }
+          recordDll(dllName);
+        }
+        off += 32;
+      }
+    }
+  }
+
+  return imports;
+}
+
+function isPeCandidate(filePath) {
+  if (filePath.toLowerCase().endsWith(".exe")) {
+    return true;
+  }
+  const fd = fs.openSync(filePath, "r");
+  try {
+    const hdr = Buffer.alloc(2);
+    const n = fs.readSync(fd, hdr, 0, 2, 0);
+    return n === 2 && hdr[0] === 0x4d && hdr[1] === 0x5a;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function checkNoDynamicCrtImports(filePath) {
+  if (!isPeCandidate(filePath)) {
+    if (process.platform === "win32") {
+      throw new Error(`Expected Windows PE executable at "${filePath}"`);
+    }
+    return [];
+  }
+  const imports = readPeImports(filePath);
+  const forbidden = imports.filter(isForbiddenCrtDll);
+  if (forbidden.length > 0) {
+    throw new Error(
+      `Dynamic C runtime import detected in "${path.basename(filePath)}" (${filePath}): imports forbidden DLL(s) [${forbidden.join(", ")}]. Build with .cargo/config.toml (+crt-static) and unset RUSTFLAGS.`
+    );
+  }
+  return imports;
+}
+
+function collectShippedExecutables(packageDir, binDir, pkg, requiredBins) {
+  const seen = new Set();
+  const result = [];
+  const addPath = (p) => {
+    const resolved = path.resolve(p);
+    const key = process.platform === "win32" ? resolved.toLowerCase() : resolved;
+    if (!seen.has(key) && fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
+      seen.add(key);
+      result.push(resolved);
+    }
+  };
+
+  for (const req of requiredBins) {
+    addPath(req);
+  }
+
+  const walkExes = (dirPath) => {
+    if (!fs.existsSync(dirPath) || !fs.statSync(dirPath).isDirectory()) {
+      return;
+    }
+    for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+      const full = path.join(dirPath, entry.name);
+      if (entry.isDirectory()) {
+        if (
+          [".git", "node_modules", "target", "tests", "benchmarks", "fuzz", "mutants.out"].includes(
+            entry.name
+          )
+        ) {
+          continue;
+        }
+        walkExes(full);
+      } else if (entry.isFile() && entry.name.toLowerCase().endsWith(".exe")) {
+        addPath(full);
+      }
+    }
+  };
+
+  walkExes(binDir);
+  if (Array.isArray(pkg.files)) {
+    for (const pattern of pkg.files) {
+      if (typeof pattern !== "string" || pattern.startsWith("!")) continue;
+      const clean = pattern.replace(/\/\*+$/, "").replace(/^\.\//, "");
+      if (!clean || clean.includes("*")) continue;
+      const candidate = path.join(packageDir, clean);
+      if (fs.existsSync(candidate)) {
+        const st = fs.statSync(candidate);
+        if (st.isDirectory()) {
+          walkExes(candidate);
+        } else if (st.isFile() && candidate.toLowerCase().endsWith(".exe")) {
+          addPath(candidate);
+        }
+      }
+    }
+  }
+
+  return result;
+}
+
 function binaryFilename(base) {
   return process.platform === "win32" ? `${base}.exe` : base;
 }
@@ -747,6 +1030,20 @@ function verifyPackageDir({
     }
   }
 
+  // Verify every shipped executable uses static CRT (no vcruntime*, msvcp*, api-ms-win-crt-*)
+  const shippedExes = collectShippedExecutables(packageDir, binDir, pkg, [
+    cliBin,
+    shellBin,
+    devShellBin,
+    launcherBin,
+  ]);
+  for (const exePath of shippedExes) {
+    checkNoDynamicCrtImports(exePath);
+  }
+  console.log(
+    `PE static-CRT import check OK (${shippedExes.length} executable(s): no vcruntime*/msvcp*/api-ms-win-crt-* imports).`
+  );
+
   // Verify README.md & CHANGELOG.md exist and are non-empty
   checkRequiredDocsPresent(packageDir, pkg);
 
@@ -1171,6 +1468,7 @@ if (require.main === module) {
 
 module.exports = {
   DEV_BINARY_MARKERS,
+  FORBIDDEN_CRT_DLL_PREFIXES,
   FORBIDDEN_DEV_SHELL_FLAGS,
   FORBIDDEN_PROD_SHELL_FLAGS,
   REQUIRED_CLI_COMMANDS,
@@ -1179,12 +1477,16 @@ module.exports = {
   TEST_HOOKS_BINARY_MARKERS,
   TEST_PROBE_BINARY_MARKERS,
   checkLicenseFilesPresent,
+  checkNoDynamicCrtImports,
   checkStrictGitReleaseProvenance,
+  collectShippedExecutables,
   extractDocCliReferences,
+  isForbiddenCrtDll,
   loadA10ReportHashes,
   parseA10HashesFromMarkdown,
   parseHelpCommands,
   parseHelpFlags,
+  readPeImports,
   verifyAgainstA10Report,
   verifyPackageDir,
   verifyTarball,
