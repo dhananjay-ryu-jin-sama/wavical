@@ -1213,6 +1213,23 @@ describe("scripts/e2e-phase5-build.ps1 and scripts/e2e-phase5-vm.ps1", () => {
     assert.match(vmSrc, /VCRUNTIME140\.dll/, "e2e-phase5-vm.ps1 must report VCRUNTIME140.dll presence");
     assert.match(vmSrc, /MainWindowHandle/, "e2e-phase5-vm.ps1 must verify real production window appears");
 
+    // ALSO A (R6): e2e-phase5-build.ps1 must rebuild all three production binaries in release
+    // mode unless explicit paths are passed, and must never fall back to target\debug.
+    const buildSrc = fs.readFileSync(buildPs1, "utf8");
+    assert.match(
+      buildSrc,
+      /cargo build --release --locked -p \$Package --bin \$BinName/,
+      "e2e-phase5-build.ps1 must rebuild release binaries via cargo build --release --locked"
+    );
+    assert.match(buildSrc, /-Package "wavical-cli" -BinName "wavical"/);
+    assert.match(buildSrc, /-Package "wavical-launcher" -BinName "wavical-launcher"/);
+    assert.match(buildSrc, /-Package "wavical-shell" -BinName "wavical-shell"/);
+    assert.equal(
+      /target\\debug\\wavical(?:-launcher|-shell)?\.exe/i.test(buildSrc),
+      false,
+      "e2e-phase5-build.ps1 must never fall back to target\\debug for production binaries"
+    );
+
     if (process.platform !== "win32") {
       t.skip("Windows PowerShell 5.1 AST parser check only runs on Windows");
       return;

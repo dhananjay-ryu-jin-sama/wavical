@@ -921,27 +921,171 @@ pub fn check_webview2_runtime_with_override(
     wry::webview_version().map_err(|err| err.to_string())
 }
 
-/// Log detail with tracing, display friendly native message box, and exit with a non-zero code.
-pub fn handle_missing_runtime_and_exit(error_detail: &str) -> ! {
-    tracing::error!("WebView2 runtime unavailable: {error_detail}");
-    eprintln!(
-        "\n====================================================================\n\
-         [Wavical Error] Microsoft Edge WebView2 Runtime is missing or unusable\n\
-         ====================================================================\n\
-         Detail: {error_detail}\n\n\
-         Wavical requires the Microsoft Edge WebView2 Runtime on Windows\n\
-         to create and render application windows.\n\n\
-         To install the runtime:\n\
-           1. Download from Microsoft:\n\
-              https://developer.microsoft.com/en-us/microsoft-edge/webview2/\n\
-           2. Or install via Windows Package Manager in PowerShell:\n\
-              winget install --id Microsoft.EdgeWebView2Runtime -e\n\
-         ====================================================================\n"
-    );
-    if std::env::var("WAVICAL_HEADLESS_TEST").is_err() {
-        wavical_native::show_missing_webview2_dialog();
+/// Exit code when Microsoft Edge WebView2 Runtime is missing or unusable.
+pub const EXIT_CODE_WEBVIEW2_MISSING: i32 = 1;
+/// Exit code when the native host window fails to be created.
+pub const EXIT_CODE_WINDOW_CREATION_FAILED: i32 = 2;
+/// Exit code when WebView2 creation fails after the runtime check already succeeded.
+pub const EXIT_CODE_WEBVIEW_CREATION_FAILED: i32 = 3;
+/// Exit code when an existing primary instance owns the single-instance lock but did not
+/// respond within the handoff deadline.
+pub const EXIT_CODE_SINGLE_INSTANCE_UNRESPONSIVE: i32 = 4;
+
+/// Structured descriptor for fatal shell startup failures so exit codes, log messages,
+/// and user-facing messages remain distinct and unit-testable.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StartupFailure {
+    WebView2Missing { detail: String },
+    WindowCreationFailed { app_name: String, detail: String },
+    WebViewCreationFailed { app_name: String, detail: String },
+    SingleInstanceUnresponsive { app_name: String, window_id: String },
+}
+
+impl StartupFailure {
+    /// Distinct non-zero process exit code for this startup failure.
+    pub fn exit_code(&self) -> i32 {
+        match self {
+            Self::WebView2Missing { .. } => EXIT_CODE_WEBVIEW2_MISSING,
+            Self::WindowCreationFailed { .. } => EXIT_CODE_WINDOW_CREATION_FAILED,
+            Self::WebViewCreationFailed { .. } => EXIT_CODE_WEBVIEW_CREATION_FAILED,
+            Self::SingleInstanceUnresponsive { .. } => EXIT_CODE_SINGLE_INSTANCE_UNRESPONSIVE,
+        }
     }
-    process::exit(1);
+
+    /// Detailed diagnostic log message (always preserves the real underlying error).
+    pub fn log_message(&self) -> String {
+        match self {
+            Self::WebView2Missing { detail } => {
+                format!("WebView2 runtime unavailable: {detail}")
+            }
+            Self::WindowCreationFailed { app_name, detail } => {
+                format!("Host window creation failed for '{app_name}': {detail}")
+            }
+            Self::WebViewCreationFailed { app_name, detail } => {
+                format!("WebView creation failed for '{app_name}': {detail}")
+            }
+            Self::SingleInstanceUnresponsive {
+                app_name,
+                window_id,
+            } => {
+                format!(
+                    "Single-instance handoff timed out for '{app_name}' (window_id='{window_id}'): \
+                     primary instance is unresponsive"
+                )
+            }
+        }
+    }
+
+    /// User-facing error message printed to stderr (and matching the native dialog wording).
+    pub fn user_message(&self) -> String {
+        match self {
+            Self::WebView2Missing { detail } => format!(
+                "\n====================================================================\n\
+                 [Wavical Error] Microsoft Edge WebView2 Runtime is missing or unusable\n\
+                 ====================================================================\n\
+                 Detail: {detail}\n\n\
+                 Wavical requires the Microsoft Edge WebView2 Runtime on Windows\n\
+                 to create and render application windows.\n\n\
+                 To install the runtime:\n\
+                   1. Download from Microsoft:\n\
+                      https://developer.microsoft.com/en-us/microsoft-edge/webview2/\n\
+                   2. Or install via Windows Package Manager in PowerShell:\n\
+                      winget install --id Microsoft.EdgeWebView2Runtime -e\n\
+                 ====================================================================\n"
+            ),
+            Self::WindowCreationFailed { app_name, detail } => format!(
+                "\n====================================================================\n\
+                 [Wavical Error] Failed to create application window for {app_name}\n\
+                 ====================================================================\n\
+                 Detail: {detail}\n\n\
+                 Check the application log for details.\n\
+                 ====================================================================\n"
+            ),
+            Self::WebViewCreationFailed { app_name, detail } => format!(
+                "\n====================================================================\n\
+                 [Wavical Error] Failed to initialize WebView for {app_name}\n\
+                 ====================================================================\n\
+                 Detail: {detail}\n\n\
+                 The WebView2 runtime was detected, but creating the WebView failed.\n\
+                 Check the application log and permissions for the app data folder.\n\
+                 ====================================================================\n"
+            ),
+            Self::SingleInstanceUnresponsive { app_name, .. } => format!(
+                "{app_name} is already running but not responding. \
+                 Close it in Task Manager and try again."
+            ),
+        }
+    }
+}
+
+/// Returns `true` when blocking native error dialogs must be suppressed (unit/integration tests
+/// or whenever `WAVICAL_HEADLESS_TEST` is set).
+pub fn should_suppress_error_dialogs_with(
+    is_test_build: bool,
+    headless_env: Option<&std::ffi::OsStr>,
+) -> bool {
+    is_test_build || headless_env.is_some()
+}
+
+fn should_suppress_error_dialogs() -> bool {
+    should_suppress_error_dialogs_with(
+        cfg!(test),
+        std::env::var_os("WAVICAL_HEADLESS_TEST").as_deref(),
+    )
+}
+
+fn handle_startup_failure_and_exit(failure: &StartupFailure) -> ! {
+    tracing::error!("{}", failure.log_message());
+    eprintln!("{}", failure.user_message());
+    if !should_suppress_error_dialogs() {
+        match failure {
+            StartupFailure::WebView2Missing { .. } => {
+                wavical_native::show_missing_webview2_dialog();
+            }
+            StartupFailure::WindowCreationFailed { app_name, detail } => {
+                wavical_native::show_window_creation_failed_dialog(app_name, detail);
+            }
+            StartupFailure::WebViewCreationFailed { app_name, detail } => {
+                wavical_native::show_webview_creation_failed_dialog(app_name, detail);
+            }
+            StartupFailure::SingleInstanceUnresponsive { app_name, .. } => {
+                wavical_native::show_unresponsive_instance_dialog(app_name);
+            }
+        }
+    }
+    process::exit(failure.exit_code());
+}
+
+/// Log detail with tracing, display friendly native message box, and exit when WebView2 is missing.
+pub fn handle_missing_runtime_and_exit(error_detail: &str) -> ! {
+    handle_startup_failure_and_exit(&StartupFailure::WebView2Missing {
+        detail: error_detail.to_string(),
+    });
+}
+
+/// Log detail with tracing, display friendly native message box, and exit when host window creation fails.
+pub fn handle_window_creation_failed_and_exit(app_name: &str, error_detail: &str) -> ! {
+    handle_startup_failure_and_exit(&StartupFailure::WindowCreationFailed {
+        app_name: app_name.to_string(),
+        detail: error_detail.to_string(),
+    });
+}
+
+/// Log detail with tracing, display friendly native message box, and exit when WebView creation fails.
+pub fn handle_webview_creation_failed_and_exit(app_name: &str, error_detail: &str) -> ! {
+    handle_startup_failure_and_exit(&StartupFailure::WebViewCreationFailed {
+        app_name: app_name.to_string(),
+        detail: error_detail.to_string(),
+    });
+}
+
+/// Log detail with tracing, display friendly native message box, and exit when an existing
+/// primary instance owns the single-instance lock but did not respond before the deadline.
+pub fn handle_unresponsive_instance_and_exit(app_name: &str, window_id: &str) -> ! {
+    handle_startup_failure_and_exit(&StartupFailure::SingleInstanceUnresponsive {
+        app_name: app_name.to_string(),
+        window_id: window_id.to_string(),
+    });
 }
 
 /// Compute the isolated WebView2 user data directory for an application:
@@ -1239,7 +1383,20 @@ fn run_with_config_inner(
     };
     tracing::info!("Detected WebView2 runtime version: {webview_version}");
 
-    // Single-instance enforcement
+    let win_title = config.title.as_deref().unwrap_or("Wavical").to_string();
+
+    // Single-instance enforcement: start the listener thread immediately upon acquiring
+    // the Primary lock (even before tao EventLoop initialization) using a deferred focus
+    // forwarder so no secondary launch can hit an unaccepted pipe while GUI setup runs.
+    struct DeferredFocusProxy {
+        proxy: Option<tao::event_loop::EventLoopProxy<UserEvent>>,
+        pending_focus: bool,
+    }
+    let focus_dispatch = std::sync::Arc::new(std::sync::Mutex::new(DeferredFocusProxy {
+        proxy: None,
+        pending_focus: false,
+    }));
+
     let mut single_instance_server = None;
     if config.single_instance {
         let args: Vec<String> = std::env::args().collect();
@@ -1250,7 +1407,24 @@ fn run_with_config_inner(
                 );
                 std::process::exit(0);
             }
-            Ok(wavical_native::SingleInstance::Primary(server)) => {
+            Ok(wavical_native::SingleInstance::Unresponsive) => {
+                handle_unresponsive_instance_and_exit(&win_title, &config.window_id);
+            }
+            Ok(wavical_native::SingleInstance::Primary(mut server)) => {
+                let focus_dispatch_listener = std::sync::Arc::clone(&focus_dispatch);
+                server.spawn_listener(move |args| {
+                    tracing::info!(
+                        "Received forwarded arguments from secondary instance: {:?}",
+                        args
+                    );
+                    if let Ok(mut guard) = focus_dispatch_listener.lock() {
+                        if let Some(ref p) = guard.proxy {
+                            let _ = p.send_event(UserEvent::FocusWindow);
+                        } else {
+                            guard.pending_focus = true;
+                        }
+                    }
+                });
                 single_instance_server = Some(server);
             }
             Ok(wavical_native::SingleInstance::Disabled) => {
@@ -1272,20 +1446,17 @@ fn run_with_config_inner(
         config.capabilities.len()
     );
 
-    // 2. Initialize tao event loop with typed UserEvent
+    // 2. Initialize tao event loop with typed UserEvent and bind the deferred focus proxy.
     let event_loop: EventLoop<UserEvent> = EventLoopBuilder::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
-    // Spawn single-instance background listener to focus window on second launch
-    if let Some(ref mut server) = single_instance_server {
-        let focus_proxy = proxy.clone();
-        server.spawn_listener(move |args| {
-            tracing::info!(
-                "Received forwarded arguments from secondary instance: {:?}",
-                args
-            );
-            let _ = focus_proxy.send_event(UserEvent::FocusWindow);
-        });
+    if let Ok(mut guard) = focus_dispatch.lock() {
+        let had_pending = guard.pending_focus;
+        guard.pending_focus = false;
+        guard.proxy = Some(proxy.clone());
+        if had_pending {
+            let _ = proxy.send_event(UserEvent::FocusWindow);
+        }
     }
 
     // Ensure dynamic capabilities storage is initialized
@@ -1296,14 +1467,16 @@ fn run_with_config_inner(
     config.dynamic_capabilities = Some(dyn_caps.clone());
 
     // 3. Create host window
-    let win_title = config.title.as_deref().unwrap_or("Wavical");
     let win_width = config.initial_width.unwrap_or(820);
     let win_height = config.initial_height.unwrap_or(700);
 
-    let window = match create_window_with_size(&event_loop, win_title, win_width, win_height) {
+    let window = match create_window_with_size(&event_loop, &win_title, win_width, win_height) {
         Ok(win) => win,
         Err(err) => {
-            handle_missing_runtime_and_exit(&format!("Failed to create host window: {err}"));
+            if let Some(mut srv) = single_instance_server.take() {
+                srv.stop_and_release();
+            }
+            handle_window_creation_failed_and_exit(&win_title, &err);
         }
     };
 
@@ -1704,7 +1877,10 @@ fn run_with_config_inner(
     {
         Ok(wv) => wv,
         Err(err) => {
-            handle_missing_runtime_and_exit(&err.to_string());
+            if let Some(mut srv) = single_instance_server.take() {
+                srv.stop_and_release();
+            }
+            handle_webview_creation_failed_and_exit(&win_title, &err.to_string());
         }
     };
 
@@ -2023,7 +2199,7 @@ fn run_with_config_inner(
                 #[cfg(windows)]
                 {
                     use tao::platform::windows::WindowExtWindows;
-                    let hwnd = window.hwnd() as isize;
+                    let hwnd = window.hwnd();
                     wavical_native::show_context_menu_for_hwnd(&menu, hwnd);
                 }
             }
@@ -2905,5 +3081,94 @@ mod tests {
             prepare_rotated_log_file(&blocked_base, "valid-app", SHELL_LOG_MAX_BYTES).is_none()
         );
         assert!(init_production_file_logging_in_dir(Some(&blocked_base), "valid-app").is_none());
+    }
+
+    #[test]
+    fn test_r6_startup_failures_have_distinct_exit_codes_and_messages() {
+        let missing = StartupFailure::WebView2Missing {
+            detail: "runtime registry key absent".to_string(),
+        };
+        let win_fail = StartupFailure::WindowCreationFailed {
+            app_name: "Demo App".to_string(),
+            detail: "CreateWindowExW failed (os error 1400)".to_string(),
+        };
+        let wv_fail = StartupFailure::WebViewCreationFailed {
+            app_name: "Demo App".to_string(),
+            detail: "E_ACCESSDENIED creating EBWebView".to_string(),
+        };
+        let unresp = StartupFailure::SingleInstanceUnresponsive {
+            app_name: "Demo App".to_string(),
+            window_id: "demo-app".to_string(),
+        };
+
+        // All four failures must have distinct, non-zero exit codes.
+        let codes = [
+            missing.exit_code(),
+            win_fail.exit_code(),
+            wv_fail.exit_code(),
+            unresp.exit_code(),
+        ];
+        assert!(codes.iter().all(|&c| c != 0));
+        let unique: std::collections::HashSet<i32> = codes.iter().copied().collect();
+        assert_eq!(
+            unique.len(),
+            4,
+            "all startup failures must have distinct exit codes"
+        );
+
+        // Real error details must be preserved in both log and user messages.
+        assert!(
+            missing
+                .log_message()
+                .contains("runtime registry key absent")
+        );
+        assert!(
+            missing
+                .user_message()
+                .contains("WebView2 Runtime is missing")
+        );
+
+        assert!(win_fail.log_message().contains("CreateWindowExW failed"));
+        assert!(
+            win_fail
+                .user_message()
+                .contains("Failed to create application window")
+        );
+        assert!(
+            !win_fail
+                .user_message()
+                .contains("WebView2 Runtime is missing")
+        );
+
+        assert!(
+            wv_fail
+                .log_message()
+                .contains("E_ACCESSDENIED creating EBWebView")
+        );
+        assert!(
+            wv_fail
+                .user_message()
+                .contains("Failed to initialize WebView")
+        );
+        assert!(
+            !wv_fail
+                .user_message()
+                .contains("WebView2 Runtime is missing")
+        );
+
+        // Exact required wording for unresponsive primary instance.
+        assert_eq!(
+            unresp.user_message(),
+            "Demo App is already running but not responding. Close it in Task Manager and try again."
+        );
+        assert!(unresp.log_message().contains("demo-app"));
+
+        // Dialog suppression helper must suppress dialogs in tests and when WAVICAL_HEADLESS_TEST is set.
+        assert!(should_suppress_error_dialogs_with(true, None));
+        assert!(should_suppress_error_dialogs_with(
+            false,
+            Some(std::ffi::OsStr::new("1"))
+        ));
+        assert!(!should_suppress_error_dialogs_with(false, None));
     }
 }

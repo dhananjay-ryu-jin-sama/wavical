@@ -56,16 +56,35 @@ foreach ($rfVar in @("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_TARGET_X86_6
     }
 }
 
-function Resolve-Binary {
-    param([string]$Explicit, [string[]]$Candidates, [string]$Label)
+function Resolve-ReleaseBinary {
+    param(
+        [string]$Explicit,
+        [string]$RepoRoot,
+        [string]$Package,
+        [string]$BinName,
+        [string]$Label
+    )
     if ($Explicit) {
         if (Test-Path $Explicit) { return (Resolve-Path $Explicit).Path }
         throw "$Label not found at explicit path '$Explicit'"
     }
-    foreach ($c in $Candidates) {
-        if (Test-Path $c) { return (Resolve-Path $c).Path }
+
+    Write-Host "  Rebuilding $Label in release mode (cargo build --release --locked -p $Package --bin $BinName)..." -ForegroundColor Cyan
+    Push-Location $RepoRoot
+    try {
+        & cargo build --release --locked -p $Package --bin $BinName
+        if ($LASTEXITCODE -ne 0) {
+            throw "cargo build --release --locked -p $Package --bin $BinName failed with exit code $LASTEXITCODE"
+        }
+    } finally {
+        Pop-Location
     }
-    throw "$Label not found; build the workspace first or pass explicit path"
+
+    $releasePath = Join-Path $RepoRoot ("target\release\" + $BinName + ".exe")
+    if (-not (Test-Path $releasePath)) {
+        throw "Rebuilt release $Label missing at '$releasePath' (debug fallback is disabled)"
+    }
+    return (Resolve-Path $releasePath).Path
 }
 
 function Get-FileSha256Hex {
@@ -201,33 +220,24 @@ if (-not $OutDir) {
 }
 $OutDir = [System.IO.Path]::GetFullPath($OutDir)
 
-$wavicalExe = Resolve-Binary -Explicit $WavicalBin -Candidates @(
-    (Join-Path $repoRoot "target\release\wavical.exe"),
-    (Join-Path $repoRoot "target\debug\wavical.exe")
-) -Label "wavical.exe"
-
-$launcherExeSrc = Resolve-Binary -Explicit $LauncherBin -Candidates @(
-    (Join-Path $repoRoot "target\release\wavical-launcher.exe"),
-    (Join-Path $repoRoot "target\debug\wavical-launcher.exe")
-) -Label "wavical-launcher.exe"
-
-$prodShellSrc = Resolve-Binary -Explicit $ProdShellBin -Candidates @(
-    (Join-Path $repoRoot "target\release\wavical-shell.exe"),
-    (Join-Path $repoRoot "target\debug\wavical-shell.exe")
-) -Label "production wavical-shell.exe"
-
 $appId = "wp6-e2e-app"
 $appName = "WP6 E2E App"
 $srvBase = "http://127.0.0.1:$Port"
-
-$workTemp = Join-Path $env:TEMP ("wavical-e2e-build-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
-$keyTemp = Join-Path $env:TEMP ("wavical-e2e-keys-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
-$testHooksTargetDir = Join-Path $repoRoot "target\e2e-test-hooks-shell"
 
 Write-Host "=== Wavical Phase 5 / 5.5 E2E Bundle Builder ===" -ForegroundColor Cyan
 Write-Host "Repo root:  $repoRoot"
 Write-Host "Out dir:    $OutDir"
 Write-Host "Fixed port: $Port ($srvBase)"
+
+Write-Host "[0/7] Ensuring fresh release binaries (wavical, wavical-launcher, production wavical-shell)..." -ForegroundColor Cyan
+$wavicalExe = Resolve-ReleaseBinary -Explicit $WavicalBin -RepoRoot $repoRoot -Package "wavical-cli" -BinName "wavical" -Label "wavical.exe"
+$launcherExeSrc = Resolve-ReleaseBinary -Explicit $LauncherBin -RepoRoot $repoRoot -Package "wavical-launcher" -BinName "wavical-launcher" -Label "wavical-launcher.exe"
+$prodShellSrc = Resolve-ReleaseBinary -Explicit $ProdShellBin -RepoRoot $repoRoot -Package "wavical-shell" -BinName "wavical-shell" -Label "production wavical-shell.exe"
+
+$workTemp = Join-Path $env:TEMP ("wavical-e2e-build-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+$keyTemp = Join-Path $env:TEMP ("wavical-e2e-keys-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+$testHooksTargetDir = Join-Path $repoRoot "target\e2e-test-hooks-shell"
+
 Write-Host "CLI:        $wavicalExe"
 Write-Host "Launcher:   $launcherExeSrc"
 Write-Host "Prod shell: $prodShellSrc"
@@ -237,9 +247,8 @@ New-Item -ItemType Directory -Force -Path $workTemp, $keyTemp | Out-Null
 try {
     # 1. Record production shell hashes BEFORE rebuilding test-hooks shell
     $prodReleasePath = Join-Path $repoRoot "target\release\wavical-shell.exe"
-    $prodDebugPath = Join-Path $repoRoot "target\debug\wavical-shell.exe"
     $prodReleaseBefore = if (Test-Path $prodReleasePath) { Get-FileSha256Hex $prodReleasePath } else { $null }
-    $prodDebugBefore = if (Test-Path $prodDebugPath) { Get-FileSha256Hex $prodDebugPath } else { $null }
+    $prodSelectedBefore = Get-FileSha256Hex $prodShellSrc
 
     # 2. ALWAYS rebuild the isolated test-hooks shell (never reuse an old binary)
     Write-Host "[1/7] Rebuilding isolated test-hooks shell (never reusing old binary)..." -ForegroundColor Cyan
@@ -267,8 +276,8 @@ try {
 
     # Verify shipped production shell binaries were NOT touched
     $prodReleaseAfter = if (Test-Path $prodReleasePath) { Get-FileSha256Hex $prodReleasePath } else { $null }
-    $prodDebugAfter = if (Test-Path $prodDebugPath) { Get-FileSha256Hex $prodDebugPath } else { $null }
-    if (($prodReleaseBefore -ne $prodReleaseAfter) -or ($prodDebugBefore -ne $prodDebugAfter)) {
+    $prodSelectedAfter = Get-FileSha256Hex $prodShellSrc
+    if (($prodReleaseBefore -ne $prodReleaseAfter) -or ($prodSelectedBefore -ne $prodSelectedAfter)) {
         throw "Shipped production wavical-shell.exe SHA-256 changed while building test-hooks shell!"
     }
     Write-Host "  Rebuilt test-hooks shell cleanly; production wavical-shell.exe untouched." -ForegroundColor Green

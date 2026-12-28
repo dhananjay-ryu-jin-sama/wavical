@@ -149,20 +149,46 @@ fn test_part6_window_state_atomic_write_and_path() {
 
 #[test]
 fn test_part6_single_instance_named_pipe_and_args() {
-    let unique_id = format!("audit-lock-{}", std::process::id());
-    let args1 = vec!["arg1".to_string(), "arg2".to_string()];
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<std::thread::Result<()>>();
+    let handle = std::thread::Builder::new()
+        .name("part6-single-instance-watchdog".to_string())
+        .spawn(move || {
+            let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let unique_id = format!("audit-lock-{}", std::process::id());
+                let args1 = vec!["arg1".to_string(), "arg2".to_string()];
 
-    // Primary instance takes the lock
-    let primary = check_single_instance(&unique_id, &args1).expect("primary lock check");
-    match primary {
-        SingleInstance::Primary(server) => {
-            // Secondary instance connects and forwards args
-            let args2 = vec!["opened_via_second_launch".to_string()];
-            let secondary = check_single_instance(&unique_id, &args2).expect("secondary check");
-            assert!(matches!(secondary, SingleInstance::Secondary));
-            server.stop();
+                // Primary instance takes the lock
+                let primary =
+                    check_single_instance(&unique_id, &args1).expect("primary lock check");
+                match primary {
+                    SingleInstance::Primary(server) => {
+                        // Secondary instance connects and forwards args
+                        let args2 = vec!["opened_via_second_launch".to_string()];
+                        let secondary =
+                            check_single_instance(&unique_id, &args2).expect("secondary check");
+                        assert!(matches!(secondary, SingleInstance::Secondary));
+                        server.stop();
+                    }
+                    _ => panic!("Expected SingleInstance::Primary"),
+                }
+            }));
+            let _ = done_tx.send(res);
+        })
+        .expect("spawn watchdog worker");
+
+    match done_rx.recv_timeout(std::time::Duration::from_secs(10)) {
+        Ok(Ok(())) => {
+            let _ = handle.join();
         }
-        _ => panic!("Expected SingleInstance::Primary"),
+        Ok(Err(payload)) => {
+            let _ = handle.join();
+            std::panic::resume_unwind(payload);
+        }
+        Err(_) => {
+            panic!(
+                "WATCHDOG TIMEOUT: test_part6_single_instance_named_pipe_and_args hung for >10s"
+            );
+        }
     }
 }
 
