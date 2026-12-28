@@ -736,34 +736,67 @@ fn f5_mailto_tel_and_external_links_and_foreign_bridge_isolation() {
 
 #[test]
 fn f5_open_external_logs_scheme_only_never_address() {
+    use std::collections::HashMap;
     use std::io::Write;
-    use std::sync::Mutex;
+    use std::sync::{Mutex, OnceLock};
+    use std::thread::ThreadId;
     use tracing_subscriber::fmt::MakeWriter;
 
-    #[derive(Clone, Default)]
-    struct BufWriter(Arc<Mutex<Vec<u8>>>);
-    struct Guard(Arc<Mutex<Vec<u8>>>);
-    impl Write for Guard {
+    type PerThreadBuffers = Arc<Mutex<HashMap<ThreadId, Arc<Mutex<Vec<u8>>>>>>;
+
+    #[derive(Clone)]
+    struct ThreadScopedWriter {
+        buffers: PerThreadBuffers,
+    }
+
+    struct OptionalBufGuard(Option<Arc<Mutex<Vec<u8>>>>);
+
+    impl Write for OptionalBufGuard {
         fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(buf);
+            if let Some(ref target) = self.0 {
+                target.lock().unwrap().extend_from_slice(buf);
+            }
             Ok(buf.len())
         }
+
         fn flush(&mut self) -> std::io::Result<()> {
             Ok(())
         }
     }
-    impl<'a> MakeWriter<'a> for BufWriter {
-        type Writer = Guard;
+
+    impl<'a> MakeWriter<'a> for ThreadScopedWriter {
+        type Writer = OptionalBufGuard;
+
         fn make_writer(&'a self) -> Self::Writer {
-            Guard(self.0.clone())
+            let tid = std::thread::current().id();
+            let buf = self.buffers.lock().unwrap().get(&tid).cloned();
+            OptionalBufGuard(buf)
         }
     }
 
-    let logs = BufWriter::default();
-    let subscriber = tracing_subscriber::fmt()
-        .with_ansi(false)
-        .with_writer(logs.clone())
-        .finish();
+    // Install ONE global subscriber (instead of `with_default`) so parallel tests
+    // running without a subscriber can never race on tracing's callsite interest cache
+    // and stick the `open_external_allowed` callsite at `Interest::never()`.
+    static CAPTURE_BUFFERS: OnceLock<PerThreadBuffers> = OnceLock::new();
+    let buffers = CAPTURE_BUFFERS
+        .get_or_init(|| {
+            let map: PerThreadBuffers = Arc::new(Mutex::new(HashMap::new()));
+            let subscriber = tracing_subscriber::fmt()
+                .with_ansi(false)
+                .with_max_level(tracing::Level::INFO)
+                .with_writer(ThreadScopedWriter {
+                    buffers: map.clone(),
+                })
+                .finish();
+            let _ = tracing::subscriber::set_global_default(subscriber);
+            tracing::callsite::rebuild_interest_cache();
+            map
+        })
+        .clone();
+
+    let my_tid = std::thread::current().id();
+    let my_buf = Arc::new(Mutex::new(Vec::<u8>::new()));
+    buffers.lock().unwrap().insert(my_tid, my_buf.clone());
 
     let policy = ShellNetworkPolicy {
         mode: NetworkMode::Open,
@@ -771,21 +804,23 @@ fn f5_open_external_logs_scheme_only_never_address() {
     };
     let rl = OpenExternalRateLimiter::default();
 
-    tracing::subscriber::with_default(subscriber, || {
-        open_external_validated(
-            &policy,
-            "mailto:SECRET_ALICE@corp.example?subject=CONFIDENTIAL_SUBJ",
-            "win-log",
-            &rl,
-            |_| Ok(()),
-        )
-        .unwrap();
-        open_external_validated(&policy, "tel:+1-555-867-5309", "win-log", &rl, |_| Ok(()))
-            .unwrap();
-    });
+    open_external_validated(
+        &policy,
+        "mailto:SECRET_ALICE@corp.example?subject=CONFIDENTIAL_SUBJ",
+        "win-log",
+        &rl,
+        |_| Ok(()),
+    )
+    .unwrap();
+    open_external_validated(&policy, "tel:+1-555-867-5309", "win-log", &rl, |_| Ok(())).unwrap();
 
-    let captured = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
-    assert!(captured.contains("open_external_allowed"));
+    buffers.lock().unwrap().remove(&my_tid);
+
+    let captured = String::from_utf8(my_buf.lock().unwrap().clone()).unwrap();
+    assert!(
+        captured.contains("open_external_allowed"),
+        "expected open_external_allowed in captured logs, got: {captured:?}"
+    );
     assert!(captured.contains("scheme=mailto"));
     assert!(captured.contains("scheme=tel"));
     assert!(!captured.contains("SECRET_ALICE"));

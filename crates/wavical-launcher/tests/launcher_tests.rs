@@ -479,7 +479,10 @@ fn test_launcher_self_replace_keeps_old_until_cleanup() {
     copy_test_exe(&current_exe);
 
     let staged_launcher = ver_dir.join("DemoApp.exe");
-    let staged_bytes = copy_test_exe(&staged_launcher);
+    let mut staged_bytes = copy_test_exe(&staged_launcher);
+    // Append harmless PE overlay bytes so staged v2 binary differs from v1.
+    staged_bytes.extend_from_slice(b"\nwavical-launcher-v2-test-overlay\n");
+    fs::write(&staged_launcher, &staged_bytes).unwrap();
     let staged_sha = sha256_hex(&staged_bytes);
 
     // Update package.json with launcherVersion = 2
@@ -488,7 +491,7 @@ fn test_launcher_self_replace_keeps_old_until_cleanup() {
         serde_json::from_slice(&fs::read(&pkg_path).unwrap()).unwrap();
     pkg.launcher_version = Some(2);
     pkg.launcher_exe = Some("DemoApp.exe".to_string());
-    pkg.launcher_sha256 = Some(staged_sha);
+    pkg.launcher_sha256 = Some(staged_sha.clone());
     fs::write(&pkg_path, serde_json::to_vec(&pkg).unwrap()).unwrap();
 
     fs::write(root.join("updater").join("current"), "1.0.1").unwrap();
@@ -500,6 +503,15 @@ fn test_launcher_self_replace_keeps_old_until_cleanup() {
         current_exe.with_extension("exe.old").is_file(),
         ".old launcher must be kept until new launcher starts cleanly"
     );
+    assert_eq!(
+        sha256_hex(&fs::read(&current_exe).unwrap()),
+        staged_sha,
+        "current launcher must now contain the staged v2 bytes"
+    );
+
+    // Idempotency guard: once current_exe already matches staged_sha, re-running must not loop.
+    let second = maybe_self_replace_launcher(&current_exe, 1, &verified, &[]).unwrap();
+    assert_eq!(second, None);
 
     cleanup_after_successful_start(root, Some(&current_exe), "1.0.1", None);
     assert!(!current_exe.with_extension("exe.old").exists());

@@ -14,15 +14,20 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $RefRoot = Join-Path $PSScriptRoot "reference-app"
 
-if (-not $WavicalCli) {
+if ($WavicalCli) {
+    $WavicalCli = (Resolve-Path $WavicalCli).Path
+} else {
     $releaseCli = Join-Path $RepoRoot "target\release\wavical.exe"
     $binCli = Join-Path $RepoRoot "bin\wavical.exe"
+    $debugCli = Join-Path $RepoRoot "target\debug\wavical.exe"
     if (Test-Path $releaseCli) {
         $WavicalCli = $releaseCli
     } elseif (Test-Path $binCli) {
         $WavicalCli = $binCli
+    } elseif (Test-Path $debugCli) {
+        $WavicalCli = $debugCli
     } else {
-        throw "Could not find wavical.exe in target\release or bin\. Pass -WavicalCli explicitly."
+        throw "Could not find wavical.exe in target\release, bin\, or target\debug. Pass -WavicalCli explicitly."
     }
 }
 

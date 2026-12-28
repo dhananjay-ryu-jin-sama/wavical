@@ -1201,6 +1201,34 @@ pub fn maybe_run_test_hooks_updater_scenario(config: &crate::WindowConfig) -> Re
             }))?;
             Ok(true)
         }
+        "capability-check" => {
+            let registry = wavical_ipc::HandlerRegistry::with_core_handlers();
+            let uri: wry::http::Uri = "wavical://localhost/index.html"
+                .parse()
+                .map_err(|e| format!("invalid uri: {e}"))?;
+            let ping_resp = crate::process_ipc_message(
+                &uri,
+                r#"{"id":1,"method":"core.ping","params":null}"#,
+                &effective_cfg,
+                &registry,
+            )
+            .map_err(|e| format!("core.ping error: {e}"))?;
+            let echo_resp = crate::process_ipc_message(
+                &uri,
+                r#"{"id":2,"method":"core.echo","params":{"msg":"blocked"}}"#,
+                &effective_cfg,
+                &registry,
+            )
+            .map_err(|e| format!("core.echo error: {e}"))?;
+            write_report(&serde_json::json!({
+                "scenario": scenario,
+                "installedVersion": effective_cfg.installed_version,
+                "grantedPing": ping_resp,
+                "deniedEcho": echo_resp,
+                "grantedCapabilities": effective_cfg.capabilities.granted_list(),
+            }))?;
+            Ok(true)
+        }
         "scheduled-check" => {
             let initial_ms = std::env::var(TEST_UPDATER_INITIAL_DELAY_MS_ENV)
                 .ok()

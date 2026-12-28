@@ -51,6 +51,18 @@ jobs:
         with:
           tool: cargo-audit,cargo-deny
 
+      - name: Ensure NSIS (makensis) is installed
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue) -and -not (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe") -and -not (Test-Path "C:\Program Files\NSIS\makensis.exe")) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Failed to install NSIS via Chocolatey" }
+          }
+          $makensis = if (Get-Command makensis -ErrorAction SilentlyContinue) { (Get-Command makensis).Source } elseif (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe") { "C:\Program Files (x86)\NSIS\makensis.exe" } else { "C:\Program Files\NSIS\makensis.exe" }
+          & $makensis -VERSION
+          if ($LASTEXITCODE -ne 0) { throw "makensis verification failed" }
+
       - name: Check formatting
         run: cargo fmt --all --check
 
@@ -104,6 +116,18 @@ jobs:
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+
+      - name: Ensure NSIS (makensis) is installed
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue) -and -not (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe") -and -not (Test-Path "C:\Program Files\NSIS\makensis.exe")) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Failed to install NSIS via Chocolatey" }
+          }
+          $makensis = if (Get-Command makensis -ErrorAction SilentlyContinue) { (Get-Command makensis).Source } elseif (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe") { "C:\Program Files (x86)\NSIS\makensis.exe" } else { "C:\Program Files\NSIS\makensis.exe" }
+          & $makensis -VERSION
+          if ($LASTEXITCODE -ne 0) { throw "makensis verification failed" }
 
       - name: Determine canary version and dry-run mode
         id: meta

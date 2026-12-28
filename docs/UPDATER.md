@@ -124,3 +124,36 @@ If a private key is **lost** (not compromised) and no `"next"` key was pre-embed
 - **Stable Launcher (`<AppName>.exe`):** Installed at `%LOCALAPPDATA%\Programs\<appId>\<AppName>.exe`. On every start, it validates `updater\` containment, runs `prepare_launch`, verifies `versions\<v>\package.json`, `<appId>-shell.exe` SHA-256, and every asset in `app\wavical-manifest.json`, then spawns the shell.
 - **Rare Launcher Self-Replacement:** When a staged update ships a higher `launcherVersion`, the launcher renames itself to `<AppName>.exe.old`, writes and verifies the new `<AppName>.exe`, spawns it, and deletes `.old` after the new launcher starts cleanly.
 - **Installer Upgrade Handoff:** Re-running the NSIS installer writes `versions\<new>\` and invokes `<AppName>.exe --install-handoff <new>` so `previous` and user data stay intact. See [PACKAGING.md](PACKAGING.md).
+
+---
+
+## 8. Manual End-to-End Test With Unmodified Production Build (GitHub Pre-Release)
+
+Because automated local-server tests use a throwaway `test-hooks` shell (`scripts/e2e-phase5-vm.ps1`) to redirect HTTPS update URLs to `127.0.0.1`, run this short manual test with the **unmodified production `wavical-shell.exe` and `wavical-launcher.exe`** before shipping a release:
+
+1. **Generate a throwaway release keypair** outside the repo:
+   ```powershell
+   wavical signer keygen --out "$env:TEMP\gh-prerelease-test.key"
+   ```
+   Put the printed base64 public key into `updater.publicKeys`, set `updater.enabled: true`, `updater.channel: 'beta'`, `updater.manifestUrl: 'https://github.com/<owner>/<repo>/releases/download/v1.0.1-beta.1/manifest.json'`, and grant `'updater.check': true` and `'updater.apply': true`.
+2. **Build & package `1.0.0` (unmodified production binaries):**
+   ```powershell
+   wavical build-ultra-safe
+   wavical package --unsigned
+   ```
+   Install `out\<appId>-1.0.0-setup-UNSIGNED.exe` normally (per-user, no elevation) and launch the installed app from Start Menu. Leave it open for >5 seconds and confirm `%LOCALAPPDATA%\Programs\<appId>\updater\health.json` shows `"activeVersion": "1.0.0", "ready": true`.
+3. **Build, sign, and upload `1.0.1` to a GitHub Pre-Release (`v1.0.1-beta.1`):**
+   Bump `app.version` to `1.0.1`, update visible page text, then run:
+   ```powershell
+   wavical build-ultra-safe
+   wavical package --unsigned --portable-only
+   wavical release manifest --payload .\out\update\1.0.1-UNSIGNED.zip --version 1.0.1 --channel beta --expires 7 --rollout 100 --notes .\notes.txt --app-id <appId> --url "https://github.com/<owner>/<repo>/releases/download/v1.0.1-beta.1/1.0.1-UNSIGNED.zip" --out .\out\update\manifest.json
+   wavical release sign --key "$env:TEMP\gh-prerelease-test.key" .\out\update\manifest.json
+   ```
+   Upload `1.0.1-UNSIGNED.zip`, `manifest.json`, and `manifest.json.sig` to the GitHub Pre-Release tag `v1.0.1-beta.1` (GitHub will redirect payload downloads to `objects.githubusercontent.com` / `release-assets.githubusercontent.com`, verifying real TLS + redirect host allowlist handling).
+4. **Verify live update, restart, and stability:**
+   - In the running `1.0.0` app, call `await window.wavical.invoke('updater.check')` (verify UI stays responsive and returns `{ available: true, version: "1.0.1", notes }`).
+   - Call `await window.wavical.invoke('updater.apply')` and confirm the app restarts cleanly through `<AppName>.exe` into `1.0.1` showing the updated UI.
+   - Leave `1.0.1` open >5 seconds, confirm `updater\health.json` shows `"activeVersion": "1.0.1", "ready": true`, then close and reopen the app 4 more times and confirm `1.0.1` stays active (`updater\current == 1.0.1`).
+   - Clean up the test GitHub pre-release and delete `$env:TEMP\gh-prerelease-test.key`.
+

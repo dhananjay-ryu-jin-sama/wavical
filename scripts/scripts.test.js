@@ -590,7 +590,7 @@ describe("scripts/verify-package.js", () => {
     }
   });
 
-  it("passes on the real built release binaries when present in target/release and target/dev-shell/release", () => {
+  it("passes on the real built release binaries when present in target/release and target/dev-shell/release", (t) => {
     const releaseCli = path.join(
       ROOT_DIR,
       "target",
@@ -623,6 +623,7 @@ describe("scripts/verify-package.js", () => {
       !fs.existsSync(releaseDevShell) ||
       !fs.existsSync(releaseLauncher)
     ) {
+      t.skip("release binaries not built in target/release and target/dev-shell/release");
       return;
     }
 

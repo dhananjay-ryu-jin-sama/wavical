@@ -448,6 +448,14 @@ pub fn maybe_self_replace_launcher(
         ));
     }
 
+    // Idempotency guard: if the running launcher binary already has the exact SHA-256 of the
+    // staged launcher, do not re-replace in a loop.
+    if let Ok(current_sha) = sha256_file_hex(current_exe)
+        && current_sha.eq_ignore_ascii_case(&actual_sha)
+    {
+        return Ok(None);
+    }
+
     let old_path = current_exe.with_extension("exe.old");
     if old_path.exists() {
         let _ = fs::remove_file(&old_path);

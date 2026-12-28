@@ -24,7 +24,7 @@ Fill in from `benchmarks/results.json` (`machine` object) after running on the t
 
 | Component | Version |
 |---|---|
-| **Wavical** | `1.2.2` (Phase 5 packaging) |
+| **Wavical** | `1.3.0` (Phase 5 packaging) |
 | **Electron** | `45.7.0` (`electron-builder` `26.18.0`) |
 | **Tauri** | `2.13.1` (`@tauri-apps/cli@2.13.1`, `@tauri-apps/api@2.13.0`, `@tauri-apps/plugin-dialog@2.9.0`, `@tauri-apps/plugin-notification@2.8.1`) |
 | **Rust / Cargo** | `rustc 1.99.0` / `cargo 1.99.0` |

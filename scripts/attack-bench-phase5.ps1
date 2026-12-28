@@ -1,15 +1,21 @@
 <#
 .SYNOPSIS
 Phase 5 WP8 Attack Bench script for Windows VM / local verification.
-Tests launcher layout/integrity attacks, planted DLLs, special-character paths,
-and running-app upgrade/uninstall behavior, printing EXPECTED / ACTUAL / PASS|FAIL.
+
+.DESCRIPTION
+Tests launcher layout/integrity attacks, planted DLLs, junction escape, pointer traversal,
+tampered shell and asset detection, and (when -InstallerExe is supplied) installer DLL planting,
+special-character install paths, and running-app upgrade & uninstall behavior.
+
+Prints EXPECTED / ACTUAL / PASS|FAIL|SKIP|MANUAL per case.
+MANUAL and SKIP rows NEVER count as passes; any FAIL or SKIP exits non-zero.
 #>
 [CmdletBinding()]
 param(
-    [string]$WavicalBin = "",
     [string]$LauncherBin = "",
     [string]$ShellBin = "",
-    [string]$InstallerExe = ""
+    [string]$InstallerExe = "",
+    [string]$UpgradeInstallerExe = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -17,7 +23,13 @@ $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $Results = New-Object System.Collections.Generic.List[object]
 
 function Add-CaseResult {
-    param([string]$Case, [string]$Expected, [string]$Actual, [string]$Status)
+    param(
+        [string]$Case,
+        [string]$Expected,
+        [string]$Actual,
+        [ValidateSet("PASS", "FAIL", "SKIP", "MANUAL")]
+        [string]$Status
+    )
     $Results.Add([PSCustomObject]@{
         Case     = $Case
         Expected = $Expected
@@ -33,7 +45,7 @@ if (-not $LauncherBin) {
     }
 }
 if (-not $ShellBin) {
-    foreach ($c in @("$RepoRoot\target\release\wavical-shell.exe", "$RepoRoot\bin\wavical-shell.exe")) {
+    foreach ($c in @("$RepoRoot\target\release\wavical-shell.exe", "$RepoRoot\target\debug\wavical-shell.exe", "$RepoRoot\bin\wavical-shell.exe")) {
         if (Test-Path $c) { $ShellBin = $c; break }
     }
 }
@@ -72,15 +84,21 @@ try {
         $launcherCopy = Join-Path $jDir "AttackApp.exe"
         Copy-Item $LauncherBin $launcherCopy -Force
         [System.IO.File]::WriteAllText("$jDir\updater\current", "1.0.0`n")
-        cmd /c mklink /J "$jDir\updater\versions\1.0.0" "$outside" | Out-Null
-        $env:WAVICAL_HEADLESS_TEST = "1"
-        $p = Start-Process -FilePath $launcherCopy -Wait -PassThru -NoNewWindow
-        Remove-Item Env:WAVICAL_HEADLESS_TEST -ErrorAction SilentlyContinue
-        if ($p.ExitCode -ne 0) {
-            Add-CaseResult "Junction swapped into versions\" "Refuse launch (non-zero exit)" "ExitCode=$($p.ExitCode)" "PASS"
+        $mkProc = Start-Process -FilePath "cmd.exe" -ArgumentList @("/c", "mklink", "/J", "`"$jDir\updater\versions\1.0.0`"", "`"$outside`"") -Wait -PassThru -NoNewWindow
+        if ($mkProc.ExitCode -ne 0 -or -not (Test-Path "$jDir\updater\versions\1.0.0")) {
+            Add-CaseResult "Junction swapped into versions\" "Refuse launch (non-zero exit)" "mklink /J failed (ExitCode=$($mkProc.ExitCode))" "SKIP"
         } else {
-            Add-CaseResult "Junction swapped into versions\" "Refuse launch (non-zero exit)" "ExitCode=0" "FAIL"
+            $env:WAVICAL_HEADLESS_TEST = "1"
+            $p = Start-Process -FilePath $launcherCopy -Wait -PassThru -NoNewWindow
+            Remove-Item Env:WAVICAL_HEADLESS_TEST -ErrorAction SilentlyContinue
+            if ($p.ExitCode -ne 0) {
+                Add-CaseResult "Junction swapped into versions\" "Refuse launch (non-zero exit)" "ExitCode=$($p.ExitCode)" "PASS"
+            } else {
+                Add-CaseResult "Junction swapped into versions\" "Refuse launch (non-zero exit)" "ExitCode=0" "FAIL"
+            }
         }
+    } else {
+        Add-CaseResult "Junction swapped into versions\" "Launcher binary available" "wavical-launcher.exe not found" "SKIP"
     }
 
     # 3. current pointer traversal / absolute / UNC paths
@@ -100,6 +118,8 @@ try {
                 Add-CaseResult "current pointer = '$badPtr'" "Refuse launch (non-zero exit)" "ExitCode=0" "FAIL"
             }
         }
+    } else {
+        Add-CaseResult "current pointer traversal / absolute / UNC" "Launcher binary available" "wavical-launcher.exe not found" "SKIP"
     }
 
     # 4. Tampered shell and tampered asset
@@ -128,8 +148,8 @@ try {
             version = "1.0.0"
             shellExe = "attack-app-shell.exe"
             shellSha256 = $shellSha
-            shellVersion = "1.2.2"
-            shellCommit = "c111dab"
+            shellVersion = "1.3.0"
+            shellCommit = "e2e"
             mode = "ultra-safe"
         } | ConvertTo-Json | Set-Content (Join-Path $vDir "package.json")
 
@@ -147,9 +167,12 @@ try {
         $pShell = Start-Process -FilePath $launcherCopy -Wait -PassThru -NoNewWindow
         Remove-Item Env:WAVICAL_HEADLESS_TEST -ErrorAction SilentlyContinue
         Add-CaseResult "Tampered shell binary" "Refuse launch (non-zero exit)" "ExitCode=$($pShell.ExitCode)" ($(if ($pShell.ExitCode -ne 0) { "PASS" } else { "FAIL" }))
+    } else {
+        Add-CaseResult "Tampered asset (index.html)" "Launcher and shell binaries available" "wavical-launcher.exe or wavical-shell.exe not found" "SKIP"
+        Add-CaseResult "Tampered shell binary" "Launcher and shell binaries available" "wavical-launcher.exe or wavical-shell.exe not found" "SKIP"
     }
 
-    # 5. Installer-only / multi-user cases (run when -InstallerExe is supplied on VM)
+    # 5. Installer-only / running-app cases (run when -InstallerExe is supplied on VM)
     if ($InstallerExe -and (Test-Path $InstallerExe)) {
         $dlDir = Join-Path $WorkDir "Downloads"
         New-Item -ItemType Directory -Force $dlDir | Out-Null
@@ -161,19 +184,54 @@ try {
         $instProc = Start-Process -FilePath $dlInst -ArgumentList @("/S", "/D=$specialInstDir") -Wait -PassThru
         Add-CaseResult "Installer in Downloads with planted version.dll + spaces/&/non-ASCII path" "Exit 0, installs cleanly" "ExitCode=$($instProc.ExitCode)" ($(if ($instProc.ExitCode -eq 0) { "PASS" } else { "FAIL" }))
 
+        # Upgrade while running (if -UpgradeInstallerExe supplied; otherwise re-install same installer while running)
+        $launcherInstalled = Get-ChildItem -Path $specialInstDir -Filter "*.exe" -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne "uninstall.exe" } | Select-Object -First 1
+        if ($instProc.ExitCode -eq 0 -and $launcherInstalled) {
+            $null = Start-Process -FilePath $launcherInstalled.FullName -PassThru
+            Start-Sleep -Seconds 2
+            $upExe = if ($UpgradeInstallerExe -and (Test-Path $UpgradeInstallerExe)) { $UpgradeInstallerExe } else { $dlInst }
+            $upProc = Start-Process -FilePath $upExe -ArgumentList @("/S", "/D=$specialInstDir") -Wait -PassThru
+            Add-CaseResult "Upgrade while app is running" "Exit 0, closes running app and completes upgrade" "ExitCode=$($upProc.ExitCode)" ($(if ($upProc.ExitCode -eq 0) { "PASS" } else { "FAIL" }))
+        } else {
+            Add-CaseResult "Upgrade while app is running" "Installed launcher available" "Install failed or launcher missing" "SKIP"
+        }
+
+        # Uninstall while running
         $uninst = Join-Path $specialInstDir "uninstall.exe"
         if (Test-Path $uninst) {
+            if ($launcherInstalled -and (Test-Path $launcherInstalled.FullName)) {
+                $null = Start-Process -FilePath $launcherInstalled.FullName -PassThru
+                Start-Sleep -Seconds 2
+            }
             $unProc = Start-Process -FilePath $uninst -ArgumentList @("/S", "/REMOVE_DATA=1") -Wait -PassThru
-            Add-CaseResult "Silent uninstall after special-path install" "Exit 0, directory removed" "ExitCode=$($unProc.ExitCode), Exists=$(Test-Path $specialInstDir)" ($(if ($unProc.ExitCode -eq 0 -and -not (Test-Path $specialInstDir)) { "PASS" } else { "FAIL" }))
+            Start-Sleep -Seconds 2
+            $removed = -not (Test-Path $specialInstDir)
+            Add-CaseResult "Silent uninstall while app is running" "Exit 0, directory removed" "ExitCode=$($unProc.ExitCode), Removed=$removed" ($(if ($unProc.ExitCode -eq 0 -and $removed) { "PASS" } else { "FAIL" }))
+        } else {
+            Add-CaseResult "Silent uninstall while app is running" "uninstall.exe present" "uninstall.exe not found" "SKIP"
         }
     } else {
-        Add-CaseResult "Installer in Downloads with planted version.dll" "Pass -InstallerExe on VM" "InstallerExe not provided" "MANUAL"
-        Add-CaseResult "Upgrade and uninstall while running" "Pass -InstallerExe on VM" "InstallerExe not provided" "MANUAL"
-        Add-CaseResult "Second Windows user write attempt to first user's install" "Access Denied by per-user %LOCALAPPDATA% ACL" "Requires 2nd Windows user session" "MANUAL"
+        Add-CaseResult "Installer in Downloads with planted version.dll + special path" "Pass -InstallerExe on VM" "InstallerExe not provided" "MANUAL"
+        Add-CaseResult "Upgrade while app is running" "Pass -InstallerExe on VM" "InstallerExe not provided" "MANUAL"
+        Add-CaseResult "Silent uninstall while app is running" "Pass -InstallerExe on VM" "InstallerExe not provided" "MANUAL"
     }
+
+    # Always manual (requires 2nd Windows user account)
+    Add-CaseResult "Second Windows user write attempt to first user's install" "Access Denied by per-user %LOCALAPPDATA% ACL" "Requires 2nd Windows user session" "MANUAL"
 } finally {
     Remove-Item -Recurse -Force $WorkDir -ErrorAction SilentlyContinue
 }
 
+$passCount   = @($Results | Where-Object { $_.Status -eq "PASS" }).Count
+$failCount   = @($Results | Where-Object { $_.Status -eq "FAIL" }).Count
+$skipCount   = @($Results | Where-Object { $_.Status -eq "SKIP" }).Count
+$manualCount = @($Results | Where-Object { $_.Status -eq "MANUAL" }).Count
+
 Write-Host "`n=== WP8 Attack Bench Summary ==="
 $Results | Format-Table -AutoSize
+Write-Host ("Counts: {0} PASS, {1} FAIL, {2} SKIP (not passed), {3} MANUAL (not passed)" -f $passCount, $failCount, $skipCount, $manualCount)
+
+if ($failCount -gt 0 -or $skipCount -gt 0) {
+    exit 1
+}
+exit 0
