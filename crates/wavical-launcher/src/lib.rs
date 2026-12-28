@@ -577,13 +577,27 @@ pub fn show_native_launch_error(title: &str, message: &str) {
 /// Packaged apps load all runtime settings (window, capabilities, backend, AI,
 /// updater, shortcuts, dialog filters, tray icon, remoteUrl, externalLinks, AUMID)
 /// strictly from `versions/<v>/app/wavical-manifest.json`. The launcher passes
-/// `--asset-root`, `--updater-dir`, `--installed-version` (validated by the shell
-/// against the executable's own directory), and validated file-association arguments.
+/// `--asset-root`, `--updater-dir`, `--installed-version`, optional `--launcher-exe`
+/// (all validated by the shell against the executable's own directory), and
+/// validated file-association arguments.
 pub fn build_shell_command(verified: &VerifiedLaunch, file_args: &[String]) -> Command {
+    build_shell_command_with_launcher(verified, file_args, None)
+}
+
+/// Build the `Command` to launch `versions/<v>/<appId>-shell.exe`, optionally passing
+/// `--launcher-exe` so `updater.apply` can restart through the validated launcher.
+pub fn build_shell_command_with_launcher(
+    verified: &VerifiedLaunch,
+    file_args: &[String],
+    launcher_exe: Option<&Path>,
+) -> Command {
     let mut cmd = Command::new(&verified.shell_path);
     cmd.arg("--asset-root").arg(&verified.app_dir);
     cmd.arg("--updater-dir").arg(&verified.updater_dir);
     cmd.arg("--installed-version").arg(&verified.version);
+    if let Some(exe) = launcher_exe {
+        cmd.arg("--launcher-exe").arg(exe);
+    }
 
     if !file_args.is_empty() {
         cmd.arg("--");
@@ -648,7 +662,7 @@ pub fn run_launcher(
         ));
     }
 
-    let mut cmd = build_shell_command(&verified, &file_args);
+    let mut cmd = build_shell_command_with_launcher(&verified, &file_args, current_exe);
     if let Some(ref data_dir) = portable_data_dir {
         cmd.env("LOCALAPPDATA", data_dir);
         let portable_mode = verified
@@ -656,7 +670,9 @@ pub fn run_launcher(
             .portable_updater
             .as_deref()
             .unwrap_or("off");
-        cmd.env("WAVICAL_PORTABLE_UPDATER", portable_mode);
+        if portable_mode.eq_ignore_ascii_case("off") {
+            cmd.env("WAVICAL_PORTABLE_UPDATER", "off");
+        }
     }
     let child = cmd
         .spawn()

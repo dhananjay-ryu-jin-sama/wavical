@@ -21,7 +21,8 @@ pub use window_config::{
 };
 pub use window_config::{
     WindowConfigInput, build_window_config, default_allowed_origins, derive_packaged_updater_dir,
-    load_packaged_window_config, load_packaged_window_config_with_launch_context,
+    load_packaged_window_config, load_packaged_window_config_with_full_launch_context,
+    load_packaged_window_config_with_launch_context, validate_launcher_exe,
     validate_updater_launch_context,
 };
 
@@ -177,6 +178,8 @@ pub enum UserEvent {
     RemoteProbeResult { url: String, reachable: bool },
     /// Readiness stability window elapsed after main page load (Phase 5.5 R2).
     ReadinessTimerElapsed,
+    /// Verified update applied; release single-instance lock, spawn launcher, and exit (Phase 5.5 R3).
+    UpdaterRestartRequested,
     /// Exit event loop cleanly.
     Exit,
 }
@@ -236,8 +239,10 @@ pub struct WindowConfig {
     pub updater_config: Option<wavical_config::UpdaterConfig>,
     /// Installed application semver version for update comparisons (Phase 4 WP7).
     pub installed_version: Option<String>,
-    /// Optional override for the updater state directory (`%LOCALAPPDATA%\<appId>`).
+    /// Optional override for the updater state directory (`<install>\updater`).
     pub updater_dir: Option<std::path::PathBuf>,
+    /// Optional validated launcher executable path (`<install>\<AppName>.exe`) for `updater.apply` restart.
+    pub launcher_exe: Option<std::path::PathBuf>,
     /// Optional downloader options (e.g., test-only localhost HTTP overrides).
     pub updater_download_options: Option<wavical_ai::downloader::DownloadOptions>,
     /// Optional Windows AppUserModelID for taskbar grouping and notifications (Phase 5).
@@ -288,6 +293,7 @@ impl Default for WindowConfig {
             updater_config: None,
             installed_version: None,
             updater_dir: None,
+            launcher_exe: None,
             updater_download_options: None,
             app_user_model_id: None,
             network_policy: net_policy::ShellNetworkPolicy::default(),
@@ -755,55 +761,9 @@ pub fn process_ipc_message(
                 wavical_ipc::GENERIC_METHOD_ERROR,
             )));
         }
-        let updater_cfg = match config.updater_config.as_ref() {
-            Some(cfg) if cfg.enabled => cfg,
-            _ => {
-                return Ok(Some(wavical_ipc::Response::error(
-                    request.id,
-                    wavical_ipc::GENERIC_HANDLER_ERROR,
-                )));
-            }
-        };
-        let manifest_url = match updater_cfg.manifest_url.as_ref() {
-            Some(u) if !u.trim().is_empty() => u.clone(),
-            _ => {
-                return Ok(Some(wavical_ipc::Response::error(
-                    request.id,
-                    wavical_ipc::GENERIC_HANDLER_ERROR,
-                )));
-            }
-        };
-        let updater_dir = config.updater_dir.clone().unwrap_or_else(|| {
-            std::env::var_os("LOCALAPPDATA")
-                .map(PathBuf::from)
-                .unwrap_or_else(std::env::temp_dir)
-                .join(&config.window_id)
-        });
-        let opts = updater::UpdateCheckOptions {
-            app_id: config.window_id.clone(),
-            installed_version: config
-                .installed_version
-                .clone()
-                .unwrap_or_else(|| "0.0.0".to_string()),
-            channel: updater_cfg.channel.clone(),
-            manifest_url,
-            public_keys: updater_cfg.public_keys.clone(),
-            download_options: config.updater_download_options.unwrap_or_default(),
-            now_unix: None,
-        };
-        return match updater::check_and_stage_update(&updater_dir, &opts) {
-            Ok(res) => match serde_json::to_value(res) {
-                Ok(val) => Ok(Some(wavical_ipc::Response::success(request.id, val))),
-                Err(_) => Ok(Some(wavical_ipc::Response::error(
-                    request.id,
-                    wavical_ipc::GENERIC_HANDLER_ERROR,
-                ))),
-            },
-            Err(_) => Ok(Some(wavical_ipc::Response::error(
-                request.id,
-                wavical_ipc::GENERIC_HANDLER_ERROR,
-            ))),
-        };
+        return Ok(Some(updater::execute_updater_check_ipc(
+            request.id, config, None,
+        )));
     }
 
     if request.method == "updater.apply" {
@@ -819,32 +779,8 @@ pub fn process_ipc_message(
                 wavical_ipc::GENERIC_METHOD_ERROR,
             )));
         }
-        let updater_cfg = match config.updater_config.as_ref() {
-            Some(cfg) if cfg.enabled => cfg,
-            _ => {
-                return Ok(Some(wavical_ipc::Response::error(
-                    request.id,
-                    wavical_ipc::GENERIC_HANDLER_ERROR,
-                )));
-            }
-        };
-        let _ = updater_cfg;
-        let updater_dir = config.updater_dir.clone().unwrap_or_else(|| {
-            std::env::var_os("LOCALAPPDATA")
-                .map(PathBuf::from)
-                .unwrap_or_else(std::env::temp_dir)
-                .join(&config.window_id)
-        });
-        return match updater::apply_pending_update(&updater_dir) {
-            Ok(version) => Ok(Some(wavical_ipc::Response::success(
-                request.id,
-                serde_json::json!({ "applied": true, "version": version }),
-            ))),
-            Err(_) => Ok(Some(wavical_ipc::Response::error(
-                request.id,
-                wavical_ipc::GENERIC_HANDLER_ERROR,
-            ))),
-        };
+        let (resp, _) = updater::execute_updater_apply_ipc(request.id, config, None);
+        return Ok(Some(resp));
     }
 
     let response = if registry.has_handler(&request.method) {
@@ -862,6 +798,102 @@ pub fn process_ipc_message(
         wavical_ipc::dispatch(&request, &active_capabilities, registry)
     };
     Ok(Some(response))
+}
+
+/// Dispatch `updater.check` and `updater.apply` IPC requests onto a background worker thread
+/// so downloads, signature verification, and archive extraction never freeze the UI window
+/// (R3 #3). Returns `true` if handled asynchronously (or rejected immediately), `false` if
+/// the message is not an updater method or should fall through to `process_ipc_message`.
+fn try_dispatch_async_updater_ipc(
+    uri: &Uri,
+    body: &str,
+    config: &WindowConfig,
+    proxy: &tao::event_loop::EventLoopProxy<UserEvent>,
+    op_lock: &std::sync::Arc<std::sync::Mutex<()>>,
+) -> bool {
+    let Ok(request) = wavical_ipc::parse_request(body) else {
+        return false;
+    };
+    if request.method != "updater.check" && request.method != "updater.apply" {
+        return false;
+    }
+
+    let is_wavical_scheme = uri
+        .scheme_str()
+        .is_some_and(|s| s.eq_ignore_ascii_case("wavical"));
+    let mut bridge_subset: Option<Vec<String>> = None;
+    let allowed = if is_wavical_scheme {
+        is_origin_allowed(uri, &config.allowed_origins)
+    } else {
+        match net_policy::authorize_bridge_request(
+            &config.network_policy,
+            uri,
+            true,
+            &config.window_id,
+        ) {
+            Ok(caps) => {
+                bridge_subset = Some(caps);
+                true
+            }
+            Err(_) => is_origin_allowed(uri, &config.allowed_origins),
+        }
+    };
+    if !allowed {
+        return false;
+    }
+
+    let active_capabilities = config.effective_capabilities();
+    let enforce_remote_subset = config.network_policy.mode == wavical_netpolicy::NetworkMode::Safe
+        && config.network_policy.is_remote_ui_origin(uri);
+    let method_allowed = active_capabilities.is_allowed(&request.method)
+        && (!enforce_remote_subset
+            || bridge_subset
+                .as_ref()
+                .is_some_and(|subset| subset.iter().any(|c| c == &request.method)));
+    if !method_allowed || wavical_ipc::validate_updater_empty_params(&request.params).is_err() {
+        let err_resp = wavical_ipc::Response::error(request.id, wavical_ipc::GENERIC_METHOD_ERROR);
+        if let Ok(script) = build_delivery_script(&err_resp) {
+            let _ = proxy.send_event(UserEvent::ExecuteScript(script));
+        }
+        return true;
+    }
+
+    let worker_cfg = config.clone();
+    let worker_proxy = proxy.clone();
+    let worker_lock = op_lock.clone();
+    let method = request.method;
+    let req_id = request.id;
+
+    let spawn_res = std::thread::Builder::new()
+        .name("wavical-updater-ipc".to_string())
+        .spawn(move || {
+            if method == "updater.check" {
+                let resp =
+                    updater::execute_updater_check_ipc(req_id, &worker_cfg, Some(&worker_lock));
+                if let Ok(script) = build_delivery_script(&resp) {
+                    let _ = worker_proxy.send_event(UserEvent::ExecuteScript(script));
+                }
+            } else {
+                let (resp, applied_version) =
+                    updater::execute_updater_apply_ipc(req_id, &worker_cfg, Some(&worker_lock));
+                if let Ok(script) = build_delivery_script(&resp) {
+                    let _ = worker_proxy.send_event(UserEvent::ExecuteScript(script));
+                }
+                if applied_version.is_some() && worker_cfg.launcher_exe.is_some() {
+                    // Brief pause so the page receives the IPC reply before the shell restarts.
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    let _ = worker_proxy.send_event(UserEvent::UpdaterRestartRequested);
+                }
+            }
+        });
+
+    if spawn_res.is_err() {
+        let err_resp = wavical_ipc::Response::error(req_id, wavical_ipc::GENERIC_HANDLER_ERROR);
+        if let Ok(script) = build_delivery_script(&err_resp) {
+            let _ = proxy.send_event(UserEvent::ExecuteScript(script));
+        }
+    }
+    true
 }
 
 /// Check whether the WebView2 runtime is present and available.
@@ -1412,6 +1444,8 @@ fn run_with_config_inner(
     let ipc_config = config.clone();
     let ipc_registry = registry.clone();
     let ipc_proxy = proxy.clone();
+    let updater_op_lock = std::sync::Arc::new(std::sync::Mutex::new(()));
+    let ipc_updater_op_lock = updater_op_lock.clone();
 
     let nav_window_id = config.window_id.clone();
     let popup_window_id = config.window_id.clone();
@@ -1630,6 +1664,18 @@ fn run_with_config_inner(
                 }
             }
 
+            // Run updater.check and updater.apply off the UI thread so downloads/extraction
+            // never freeze the application window (R3 #3).
+            if try_dispatch_async_updater_ipc(
+                uri,
+                body,
+                effective_ipc_config,
+                &ipc_proxy,
+                &ipc_updater_op_lock,
+            ) {
+                return;
+            }
+
             match process_ipc_message(uri, body, effective_ipc_config, &ipc_registry) {
                 Ok(Some(response)) => match build_delivery_script(&response) {
                     Ok(script) => {
@@ -1695,7 +1741,7 @@ fn run_with_config_inner(
     let persist_state = config.persist_state;
     let config_tray_icon = config.tray_icon.clone();
     let initial_shortcuts = config.shortcuts.clone();
-    let _retained_server = single_instance_server;
+    let mut retained_server = single_instance_server;
     let _retained_web_context = web_context;
     let mut crash_history: Vec<std::time::Instant> = Vec::new();
     let mut active_tray: Option<tray_icon::TrayIcon> = None;
@@ -1746,6 +1792,23 @@ fn run_with_config_inner(
     } else {
         config.installed_version.clone()
     };
+    let updater_eligibility = if is_dev_session {
+        updater::UpdaterEligibility::Disabled(updater::UpdaterDisabledReason::NotConfigured)
+    } else {
+        let elig = updater::evaluate_updater_eligibility(
+            config.updater_config.as_ref(),
+            readiness_updater_dir.as_deref(),
+            readiness_version.as_deref(),
+        );
+        if let updater::UpdaterEligibility::Disabled(reason) = elig {
+            updater::log_updater_disabled_once(reason, &config.window_id);
+        }
+        elig
+    };
+    let scheduler_config = config.clone();
+    let scheduler_op_lock = updater_op_lock.clone();
+    let mut updater_scheduler: Option<updater::UpdaterScheduler> = None;
+    let restart_launcher_exe = config.launcher_exe.clone();
     let readiness_remote_url = config.network_policy.remote_url.clone();
     let mut readiness_tracker = if readiness_updater_dir.is_some() && readiness_version.is_some() {
         Some(readiness::AppReadinessTracker::new(
@@ -1756,7 +1819,7 @@ fn run_with_config_inner(
     };
     let readiness_proxy = proxy.clone();
     let readiness_main_doc_status = main_doc_status.clone();
-    let execute_readiness_action = move |action: readiness::ReadinessAction| match action {
+    let mut execute_readiness_action = move |action: readiness::ReadinessAction| match action {
         readiness::ReadinessAction::None => {}
         readiness::ReadinessAction::StartStabilityTimer => {
             let timer_proxy = readiness_proxy.clone();
@@ -1787,6 +1850,25 @@ fn run_with_config_inner(
                     }
                 }
             }
+            if updater_eligibility == updater::UpdaterEligibility::Active
+                && updater_scheduler.is_none()
+                && let Ok((upd_dir, check_opts)) =
+                    updater::build_check_options_from_config(&scheduler_config, false)
+            {
+                let interval_hours = scheduler_config
+                    .updater_config
+                    .as_ref()
+                    .map(|c| c.check_interval_hours.clamp(1, 720))
+                    .unwrap_or(24);
+                let interval = std::time::Duration::from_secs(interval_hours * 3600);
+                updater_scheduler = Some(updater::UpdaterScheduler::start(
+                    upd_dir,
+                    check_opts,
+                    updater::INITIAL_UPDATE_CHECK_DELAY,
+                    interval,
+                    scheduler_op_lock.clone(),
+                ));
+            }
         }
         readiness::ReadinessAction::ExcuseLaunch => {
             if let (Some(dir), Some(ver)) = (
@@ -1816,7 +1898,7 @@ fn run_with_config_inner(
     // 6. Run tao closure event loop
     tracing::info!("Entering event loop");
     event_loop.run(move |event, _, control_flow| {
-        let _ = (&_retained_server, &_retained_web_context);
+        let _ = &_retained_web_context;
         *control_flow = ControlFlow::Wait;
 
         match event {
@@ -2106,6 +2188,24 @@ fn run_with_config_inner(
                     *control_flow = ControlFlow::Exit;
                 }
             },
+            Event::UserEvent(UserEvent::UpdaterRestartRequested) => {
+                tracing::info!("Updater restart requested; releasing single-instance lock and spawning launcher");
+                save_window_state_helper(&window, &loop_window_id, persist_state);
+                loop_native_service.clear_window(&loop_window_id);
+                if let Some(mut srv) = retained_server.take() {
+                    srv.stop_and_release();
+                }
+                if let Some(ref launcher_path) = restart_launcher_exe
+                    && let Err(err) = updater::restart_via_launcher(launcher_path)
+                {
+                    tracing::error!(
+                        target: "wavical.updater",
+                        error = %err,
+                        "Failed to restart application via launcher after updater.apply"
+                    );
+                }
+                *control_flow = ControlFlow::Exit;
+            }
             Event::UserEvent(UserEvent::Exit) => {
                 tracing::info!("Exit requested");
                 save_window_state_helper(&window, &loop_window_id, persist_state);

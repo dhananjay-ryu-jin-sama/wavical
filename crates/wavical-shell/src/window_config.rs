@@ -317,6 +317,7 @@ pub fn build_window_config(input: WindowConfigInput) -> WindowConfig {
         updater_config: settings.updater,
         installed_version: input.installed_version,
         updater_dir: input.updater_dir,
+        launcher_exe: None,
         updater_download_options: None,
         app_user_model_id: settings.app_user_model_id,
         network_policy,
@@ -442,6 +443,62 @@ fn normalize_canonical_path(path: PathBuf) -> PathBuf {
     path
 }
 
+/// Validate that `--launcher-exe` (or the unique launcher `.exe` directly inside
+/// `install_root = validated_updater_dir.parent()`) is a regular `.exe` directly
+/// inside `install_root` and NOT `uninstall.exe` (R3 #4 security rule).
+#[must_use]
+pub fn validate_launcher_exe(
+    cli_launcher_exe: Option<&Path>,
+    validated_updater_dir: &Path,
+) -> Option<PathBuf> {
+    let install_root = validated_updater_dir.parent()?;
+    let canon_root = fs::canonicalize(install_root).ok()?;
+
+    let is_valid_launcher_candidate = |p: &Path| -> Option<PathBuf> {
+        if !p.is_file() {
+            return None;
+        }
+        let canon = fs::canonicalize(p).ok()?;
+        if canon.parent() != Some(canon_root.as_path()) {
+            return None;
+        }
+        let file_name = canon.file_name()?.to_str()?;
+        let lower = file_name.to_ascii_lowercase();
+        if !lower.ends_with(".exe") || lower == "uninstall.exe" {
+            return None;
+        }
+        Some(normalize_canonical_path(canon))
+    };
+
+    if let Some(passed) = cli_launcher_exe {
+        let valid = is_valid_launcher_candidate(passed);
+        if valid.is_none() {
+            tracing::warn!(
+                target: "wavical.security",
+                security_event = "launcher_exe_mismatch",
+                "Refusing updater restart target: --launcher-exe does not resolve to an allowed executable in install root"
+            );
+        }
+        return valid;
+    }
+
+    // Fallback when launched by an older launcher without --launcher-exe:
+    // accept only if there is strictly one non-uninstall .exe directly in install_root.
+    let mut found = Vec::new();
+    if let Ok(entries) = fs::read_dir(&canon_root) {
+        for entry in entries.flatten() {
+            if let Some(valid) = is_valid_launcher_candidate(&entry.path()) {
+                found.push(valid);
+            }
+        }
+    }
+    if found.len() == 1 {
+        found.into_iter().next()
+    } else {
+        None
+    }
+}
+
 /// Load a packaged app's [`WindowConfig`] strictly from `<asset_root>/wavical-manifest.json`
 /// through [`WindowConfigInput::from_packaged_asset_root`] and [`build_window_config`].
 #[must_use]
@@ -451,17 +508,36 @@ pub fn load_packaged_window_config(asset_root: &Path) -> WindowConfig {
 }
 
 /// Load a packaged app's [`WindowConfig`] and strictly validate the launcher-provided
-/// `--updater-dir` and `--installed-version` against `current_exe`.
+/// `--updater-dir`, `--installed-version`, and optional `--launcher-exe` against `current_exe`.
 ///
 /// If validation fails (for example, a spoofed `--updater-dir` or `--installed-version`),
-/// `config.updater_dir` is cleared to `None` so readiness/health updates cannot target
-/// an unauthorized directory.
+/// `config.updater_dir` and `config.launcher_exe` are cleared to `None` so readiness/health
+/// updates and self-updater actions cannot target an unauthorized directory.
 #[must_use]
 pub fn load_packaged_window_config_with_launch_context(
     asset_root: &Path,
     current_exe: Option<&Path>,
     cli_updater_dir: Option<&Path>,
     cli_installed_version: Option<&str>,
+) -> WindowConfig {
+    load_packaged_window_config_with_full_launch_context(
+        asset_root,
+        current_exe,
+        cli_updater_dir,
+        cli_installed_version,
+        None,
+    )
+}
+
+/// Full launch-context loader accepting optional `--launcher-exe` in addition to
+/// `--updater-dir` and `--installed-version`.
+#[must_use]
+pub fn load_packaged_window_config_with_full_launch_context(
+    asset_root: &Path,
+    current_exe: Option<&Path>,
+    cli_updater_dir: Option<&Path>,
+    cli_installed_version: Option<&str>,
+    cli_launcher_exe: Option<&Path>,
 ) -> WindowConfig {
     let mut config = load_packaged_window_config(asset_root);
     let validated = current_exe.and_then(|exe| {
@@ -475,14 +551,19 @@ pub fn load_packaged_window_config_with_launch_context(
     });
     match validated {
         Some((valid_updater_dir, valid_version)) => {
+            config.launcher_exe = validate_launcher_exe(cli_launcher_exe, &valid_updater_dir);
             config.updater_dir = Some(valid_updater_dir);
             config.installed_version = Some(valid_version);
         }
         None => {
-            if current_exe.is_some() || cli_updater_dir.is_some() || cli_installed_version.is_some()
+            if current_exe.is_some()
+                || cli_updater_dir.is_some()
+                || cli_installed_version.is_some()
+                || cli_launcher_exe.is_some()
             {
-                // Validation against current_exe failed -> never allow updater dir writes.
+                // Validation against current_exe failed -> never allow updater dir writes or restarts.
                 config.updater_dir = None;
+                config.launcher_exe = None;
             }
         }
     }
@@ -518,6 +599,7 @@ pub struct WindowConfigSnapshot {
     pub updater_config: Option<wavical_config::UpdaterConfig>,
     pub installed_version: Option<String>,
     pub updater_dir: Option<String>,
+    pub launcher_exe: Option<String>,
     pub has_updater_download_options: bool,
     pub app_user_model_id: Option<String>,
     pub network_mode: String,
@@ -564,6 +646,7 @@ impl WindowConfigSnapshot {
             updater_config,
             installed_version,
             updater_dir,
+            launcher_exe,
             updater_download_options,
             app_user_model_id,
             network_policy,
@@ -617,6 +700,7 @@ impl WindowConfigSnapshot {
             updater_config: updater_config.clone(),
             installed_version: installed_version.clone(),
             updater_dir: updater_dir.as_ref().map(|p| p.display().to_string()),
+            launcher_exe: launcher_exe.as_ref().map(|p| p.display().to_string()),
             has_updater_download_options: updater_download_options.is_some(),
             app_user_model_id: app_user_model_id.clone(),
             network_mode: net_policy::mode_label(network_policy.mode).to_string(),
@@ -796,5 +880,30 @@ mod launch_context_tests {
         );
         assert!(cfg2.updater_dir.is_none());
         let _ = other_exe;
+    }
+
+    #[test]
+    fn test_validate_launcher_exe_accepts_install_root_launcher_and_rejects_spoofed_paths() {
+        let dir = tempdir().unwrap();
+        let install_root = dir.path().join("install");
+        let (updater_dir, _exe_path, _app_dir) = make_installed_layout(&install_root, "1.0.1");
+
+        let real_launcher = install_root.join("DemoApp.exe");
+        let uninstaller = install_root.join("uninstall.exe");
+        let outside_exe = dir.path().join("evil.exe");
+        fs::write(&real_launcher, b"launcher").unwrap();
+        fs::write(&uninstaller, b"uninstall").unwrap();
+        fs::write(&outside_exe, b"evil").unwrap();
+
+        let ok = validate_launcher_exe(Some(&real_launcher), &updater_dir)
+            .expect("valid launcher in install root should pass");
+        assert_eq!(
+            fs::canonicalize(&ok).unwrap(),
+            fs::canonicalize(&real_launcher).unwrap()
+        );
+
+        // Reject uninstall.exe and executables outside install_root
+        assert!(validate_launcher_exe(Some(&uninstaller), &updater_dir).is_none());
+        assert!(validate_launcher_exe(Some(&outside_exe), &updater_dir).is_none());
     }
 }

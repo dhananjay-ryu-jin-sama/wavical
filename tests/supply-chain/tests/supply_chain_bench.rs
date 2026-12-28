@@ -409,7 +409,9 @@ fn test_supply_chain_bench_all_wp2_and_wp7_bad_cases_rejected() {
         installed_version: "1.0.0".to_string(),
         channel: "stable".to_string(),
         manifest_url: format!("{}/manifest.json", srv.base_url),
+        allowed_hosts: Vec::new(),
         public_keys: vec![pk],
+        auto_download: true,
         download_options: dl_opts,
         now_unix: Some(now),
     };

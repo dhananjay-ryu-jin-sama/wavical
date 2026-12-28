@@ -382,6 +382,11 @@ pub struct UpdaterConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manifest_url: Option<String>,
 
+    /// Optional additional HTTPS hostnames permitted for update manifests, signatures,
+    /// payloads, and redirect hops beyond `manifestUrl`'s host (max 16 bare hostnames).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allowed_hosts: Vec<String>,
+
     /// Well-formed public keys (current and optional next key for rotation; max 2).
     #[serde(default)]
     pub public_keys: Vec<String>,
@@ -408,6 +413,7 @@ impl Default for UpdaterConfig {
         Self {
             enabled: false,
             manifest_url: None,
+            allowed_hosts: Vec::new(),
             public_keys: Vec::new(),
             channel: default_updater_channel(),
             check_interval_hours: default_updater_check_interval(),
@@ -1722,8 +1728,58 @@ pub fn validate_dev_url_value(raw_url: &str) -> Result<(), ValidationError> {
     Ok(())
 }
 
+/// Maximum number of extra hostnames permitted in `updater.allowedHosts`.
+pub const MAX_UPDATER_ALLOWED_HOSTS: usize = 16;
+
+/// Validate a bare hostname entry for `updater.allowedHosts` (no scheme, path, port,
+/// wildcard, userinfo, whitespace, or control characters).
+pub fn is_valid_updater_allowed_host(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 253 {
+        return false;
+    }
+    if trimmed.contains("://")
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains(':')
+        || trimmed.contains('@')
+        || trimmed.contains('*')
+        || trimmed.contains('?')
+        || trimmed.contains('#')
+        || trimmed.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return false;
+    }
+    if trimmed.starts_with('.') || trimmed.ends_with('.') || trimmed.contains("..") {
+        return false;
+    }
+    trimmed.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    })
+}
+
 /// Validate the `updater` section of `wavical.config.js`.
 pub fn validate_updater_config(updater: &UpdaterConfig) -> Result<(), ValidationError> {
+    if updater.allowed_hosts.len() > MAX_UPDATER_ALLOWED_HOSTS {
+        return Err(ValidationError::InvalidUpdaterConfig(format!(
+            "in 'updater.allowedHosts': at most {MAX_UPDATER_ALLOWED_HOSTS} hosts may be specified, found {}",
+            updater.allowed_hosts.len()
+        )));
+    }
+    for host in &updater.allowed_hosts {
+        if !is_valid_updater_allowed_host(host) {
+            return Err(ValidationError::InvalidUpdaterConfig(format!(
+                "in 'updater.allowedHosts': invalid hostname '{host}'; must be a bare hostname without scheme, port, path, or wildcards"
+            )));
+        }
+    }
+
     if !updater.enabled {
         return Ok(());
     }
@@ -4142,5 +4198,52 @@ mod tests {
             ..Default::default()
         };
         assert!(validate_app_icon_in_project(dir.path(), Some(&missing)).is_err());
+    }
+
+    #[test]
+    fn test_updater_allowed_hosts_validation() {
+        let valid_json = r#"{
+            "appId": "demo-app",
+            "updater": {
+                "enabled": true,
+                "manifestUrl": "https://updates.example.com/manifest.json",
+                "allowedHosts": ["cdn.example.com", "assets-2.example.org"],
+                "publicKeys": ["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="]
+            }
+        }"#;
+        let parsed = parse_config_json(valid_json).expect("valid allowedHosts should parse");
+        let upd = parsed.updater.expect("updater config");
+        assert_eq!(
+            upd.allowed_hosts,
+            vec!["cdn.example.com", "assets-2.example.org"]
+        );
+
+        for bad_host in [
+            "",
+            "https://cdn.example.com",
+            "cdn.example.com/path",
+            "cdn.example.com:443",
+            "*.example.com",
+            "user@cdn.example.com",
+            "-bad.example.com",
+            "bad..example.com",
+            "bad host.com",
+        ] {
+            let bad_json = format!(
+                r#"{{
+                    "appId": "demo-app",
+                    "updater": {{
+                        "enabled": true,
+                        "manifestUrl": "https://updates.example.com/manifest.json",
+                        "allowedHosts": ["{bad_host}"],
+                        "publicKeys": ["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="]
+                    }}
+                }}"#
+            );
+            assert!(
+                parse_config_json(&bad_json).is_err(),
+                "invalid allowedHosts entry '{bad_host}' must be rejected"
+            );
+        }
     }
 }

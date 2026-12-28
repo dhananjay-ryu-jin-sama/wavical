@@ -584,6 +584,7 @@ mod tests {
             updater: Some(UpdaterConfig {
                 enabled: true,
                 manifest_url: Some("https://updates.example.test/app/manifest.json".to_string()),
+                allowed_hosts: vec!["cdn.example.test".to_string()],
                 public_keys: vec![pubkey.to_string()],
                 channel: "beta".to_string(),
                 check_interval_hours: 12,

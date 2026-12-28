@@ -82,6 +82,7 @@ fn full_non_default_runtime_settings() -> RuntimeSettings {
         updater: Some(UpdaterConfig {
             enabled: true,
             manifest_url: Some("https://updates.example.test/app/beta/manifest.json".to_string()),
+            allowed_hosts: vec!["cdn.example.test".to_string()],
             public_keys: vec![TEST_ED25519_PUBKEY.to_string()],
             channel: "beta".to_string(),
             check_interval_hours: 12,
@@ -202,6 +203,7 @@ fn test_every_window_config_field_is_handled_for_packaged_apps() {
         updater_config,
         installed_version,
         updater_dir,
+        launcher_exe,
         updater_download_options,
         app_user_model_id,
         network_policy,
@@ -302,6 +304,7 @@ fn test_every_window_config_field_is_handled_for_packaged_apps() {
     assert!(backend_service.is_none());
     assert_eq!(asset_root.as_deref(), Some(app_dir.as_path()));
     assert_eq!(updater_dir.as_deref(), Some(updater_root.as_path()));
+    assert!(launcher_exe.is_none());
     assert!(updater_download_options.is_none());
     #[cfg(any(feature = "dev-shell", feature = "test-probe"))]
     assert!(remote_debugging_port.is_none());

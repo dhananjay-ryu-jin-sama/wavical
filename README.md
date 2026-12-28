@@ -260,10 +260,12 @@ export default {
   updater: {
     enabled: false,
     manifestUrl: 'https://updates.example.com/manifest.json',
+    allowedHosts: ['cdn.example.com'],
     publicKeys: ['<BASE64_ED25519_PUBLIC_KEY>'],
     channel: 'stable', // 'stable' | 'beta' | 'canary'
     checkIntervalHours: 24,
     autoDownload: true,
+    portable: 'off', // 'off' | 'in-place'
   },
 
   dialog: {
@@ -389,8 +391,8 @@ const res = await window.wavical.invoke('backend.invoke', {
 | `ai.index` | `{ action: 'add' \| 'replace' \| 'delete', collection, documents? }` | Indexes or deletes documents in the local RAG store. |
 | `ai.search` | `{ collection: string, query: string, topK?: number }` | Searches local RAG collection by cosine similarity (`topK` 1–20). |
 | `backend.invoke` | `{ method: string, params?: any }` | Invokes an allowlisted method in the Node.js backend process. |
-| `updater.check` | `none` | Checks configured `manifestUrl` for a signed update. |
-| `updater.apply` | `none` | Stages and applies a verified update with health-check rollback. |
+| `updater.check` | `none` | Runs off the UI thread to check `manifestUrl` for a signed update (stages payload only when `autoDownload` is `true`). |
+| `updater.apply` | `none` | Runs off the UI thread to apply a verified update (staging first if `autoDownload` is `false`) and restarts through the launcher with 2-strike rollback. |
 
 ---
 

@@ -255,7 +255,9 @@ fn make_check_opts(base_url: &str, pubkeys: Vec<String>) -> UpdateCheckOptions {
         installed_version: "1.0.0".to_string(),
         channel: "stable".to_string(),
         manifest_url: format!("{base_url}/manifest.json"),
+        allowed_hosts: Vec::new(),
         public_keys: pubkeys,
+        auto_download: true,
         download_options: test_download_opts(),
         now_unix: Some(now_secs()),
     }
@@ -298,6 +300,7 @@ fn test_updater_happy_path_key_rotation_ipc_and_marker_key_isolation() {
         updater_config: Some(UpdaterConfig {
             enabled: true,
             manifest_url: Some(format!("{}/manifest.json", srv.base_url)),
+            allowed_hosts: Vec::new(),
             public_keys: vec![pk_current, pk_next],
             channel: "stable".to_string(),
             check_interval_hours: 24,

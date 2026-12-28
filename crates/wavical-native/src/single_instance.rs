@@ -27,7 +27,9 @@ pub enum SingleInstance {
 
 /// Listening server for the primary instance.
 pub struct SingleInstanceServer {
+    app_id: String,
     listener: Option<interprocess::local_socket::Listener>,
+    listener_thread: Option<std::thread::JoinHandle<()>>,
     stopped: Arc<AtomicBool>,
 }
 
@@ -42,11 +44,11 @@ impl SingleInstanceServer {
         };
         let stopped = Arc::clone(&self.stopped);
 
-        std::thread::Builder::new()
+        let handle = std::thread::Builder::new()
             .name("wavical-single-instance".to_string())
             .spawn(move || {
                 for stream_res in listener.incoming() {
-                    if stopped.load(Ordering::Relaxed) {
+                    if stopped.load(Ordering::SeqCst) {
                         break;
                     }
                     match stream_res {
@@ -67,7 +69,7 @@ impl SingleInstanceServer {
                             }
                         }
                         Err(err) => {
-                            if !stopped.load(Ordering::Relaxed) {
+                            if !stopped.load(Ordering::SeqCst) {
                                 tracing::warn!("Single-instance connection error: {err}");
                             }
                             break;
@@ -76,17 +78,31 @@ impl SingleInstanceServer {
                 }
             })
             .expect("Failed to spawn single-instance listener thread");
+        self.listener_thread = Some(handle);
     }
 
-    /// Stop the listener.
+    /// Signal the listener to stop and wake it so the underlying OS socket/pipe is released.
     pub fn stop(&self) {
-        self.stopped.store(true, Ordering::Relaxed);
+        self.stopped.store(true, Ordering::SeqCst);
+        if let Ok(name) = get_socket_name(&self.app_id) {
+            let _ = Stream::connect(name);
+        }
+    }
+
+    /// Stop the listener and wait for the listener thread to exit so the single-instance
+    /// lock is guaranteed released before spawning a restarted app instance.
+    pub fn stop_and_release(&mut self) {
+        self.listener.take();
+        self.stop();
+        if let Some(handle) = self.listener_thread.take() {
+            let _ = handle.join();
+        }
     }
 }
 
 impl Drop for SingleInstanceServer {
     fn drop(&mut self) {
-        self.stop();
+        self.stop_and_release();
     }
 }
 
@@ -115,7 +131,9 @@ pub fn check_single_instance(app_id: &str, args: &[String]) -> Result<SingleInst
     let opts = ListenerOptions::new().name(name.clone());
     match opts.create_sync() {
         Ok(listener) => Ok(SingleInstance::Primary(SingleInstanceServer {
+            app_id: app_id.to_string(),
             listener: Some(listener),
+            listener_thread: None,
             stopped: Arc::new(AtomicBool::new(false)),
         })),
         Err(err) => {

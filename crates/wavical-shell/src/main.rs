@@ -5,7 +5,7 @@ use std::path::PathBuf;
 #[cfg(feature = "test-hooks")]
 use wavical_shell::TEST_HOOKS_BINARY_MARKER;
 use wavical_shell::{
-    get_asset_root, load_packaged_window_config_with_launch_context, run_with_config,
+    get_asset_root, load_packaged_window_config_with_full_launch_context, run_with_config,
 };
 
 #[derive(Parser, Debug)]
@@ -26,6 +26,10 @@ pub struct ShellCli {
     /// Installed version folder name passed by the launcher (validated against current_exe).
     #[arg(long)]
     pub installed_version: Option<String>,
+
+    /// Stable launcher executable path passed by the launcher (validated against install root).
+    #[arg(long)]
+    pub launcher_exe: Option<PathBuf>,
 
     /// Ignored in packaged apps (read strictly from wavical-manifest.json).
     #[arg(long)]
@@ -127,11 +131,12 @@ fn main() {
     }
 
     let current_exe = std::env::current_exe().ok();
-    let config = load_packaged_window_config_with_launch_context(
+    let config = load_packaged_window_config_with_full_launch_context(
         &asset_root,
         current_exe.as_deref(),
         args.updater_dir.as_deref(),
         args.installed_version.as_deref(),
+        args.launcher_exe.as_deref(),
     );
 
     #[cfg(windows)]
@@ -151,6 +156,16 @@ fn main() {
 
     #[cfg(feature = "test-hooks")]
     match wavical_shell::readiness::maybe_run_test_hooks_readiness_scenario(&asset_root, &config) {
+        Ok(true) => std::process::exit(0),
+        Ok(false) => {}
+        Err(err) => {
+            eprintln!("error: {err}");
+            std::process::exit(1);
+        }
+    }
+
+    #[cfg(feature = "test-hooks")]
+    match wavical_shell::updater::maybe_run_test_hooks_updater_scenario(&config) {
         Ok(true) => std::process::exit(0),
         Ok(false) => {}
         Err(err) => {

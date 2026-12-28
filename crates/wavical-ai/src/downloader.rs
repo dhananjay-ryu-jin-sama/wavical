@@ -41,9 +41,16 @@ pub const ALLOWED_ENGINE_HOSTS: &[&str] = &[
     "release-assets.githubusercontent.com",
 ];
 
-/// Approved host allowlist for application updates (default).
+/// Approved host allowlist for application updates (default fallback when no
+/// per-app `manifestUrl` host list is supplied).
 pub const ALLOWED_UPDATE_HOSTS: &[&str] = &[
     "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+];
+
+/// GitHub release-asset hosts allowed ONLY when `updater.manifestUrl` is on `github.com`.
+pub const GITHUB_UPDATE_ASSET_HOSTS: &[&str] = &[
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
 ];
@@ -186,39 +193,119 @@ impl Drop for DownloadLockGuard {
 /// Progress callback reporting current downloaded bytes and total expected bytes.
 pub type ProgressCallback<'a> = &'a mut dyn FnMut(u64, u64);
 
+/// Extract and lowercase the host from an `http://` or `https://` URL, rejecting
+/// missing hosts or embedded userinfo (`user:pass@host`).
+pub fn extract_download_url_host(url_str: &str) -> Result<String, DownloadError> {
+    let trimmed = url_str.trim();
+    let parsed = reqwest::Url::parse(trimmed)
+        .map_err(|_| DownloadError::DisallowedHost("invalid-url".to_string()))?;
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(DownloadError::DisallowedHost("userinfo".to_string()));
+    }
+    let Some(host) = parsed.host_str() else {
+        return Err(DownloadError::DisallowedHost("empty".to_string()));
+    };
+    let lower = host.to_ascii_lowercase();
+    if lower.is_empty() {
+        return Err(DownloadError::DisallowedHost("empty".to_string()));
+    }
+    Ok(lower)
+}
+
+/// Build the per-app update host allowlist from `updater.manifestUrl` and optional
+/// `updater.allowedHosts` (R3 #5):
+/// - Always allows the host of `manifest_url` for the manifest, signature, and payload.
+/// - Adds any configured bare hostnames from `extra_allowed_hosts`.
+/// - Adds GitHub asset hosts (`objects.githubusercontent.com`,
+///   `release-assets.githubusercontent.com`) **ONLY** when `manifest_url`'s host is
+///   `github.com` (exact match).
+pub fn build_update_allowed_hosts(
+    manifest_url: &str,
+    extra_allowed_hosts: &[String],
+) -> Result<Vec<String>, DownloadError> {
+    let manifest_host = extract_download_url_host(manifest_url)?;
+    let mut allowed = vec![manifest_host.clone()];
+
+    if manifest_host == "github.com" {
+        for &gh_asset_host in GITHUB_UPDATE_ASSET_HOSTS {
+            if !allowed.iter().any(|h| h == gh_asset_host) {
+                allowed.push(gh_asset_host.to_string());
+            }
+        }
+    }
+
+    for raw in extra_allowed_hosts {
+        let lower = raw.trim().to_ascii_lowercase();
+        if lower.is_empty()
+            || lower.contains("://")
+            || lower.contains('/')
+            || lower.contains('\\')
+            || lower.contains(':')
+            || lower.contains('@')
+            || lower.contains('*')
+            || lower.chars().any(|c| c.is_whitespace() || c.is_control())
+        {
+            return Err(DownloadError::DisallowedHost(raw.clone()));
+        }
+        if !allowed.iter().any(|h| h == &lower) {
+            allowed.push(lower);
+        }
+    }
+
+    Ok(allowed)
+}
+
+/// Validate that a URL uses HTTPS and an allowlisted host for a given download kind,
+/// optionally using an explicit per-app update host allowlist for [`DownloadKind::Update`].
+///
+/// Model, Engine, Runtime, and Vendor allowlists are never altered by `allowed_update_hosts`.
+pub fn validate_download_url_for_kind_with_hosts(
+    url_str: &str,
+    kind: DownloadKind,
+    options: &DownloadOptions,
+    allowed_update_hosts: Option<&[String]>,
+) -> Result<String, DownloadError> {
+    let trimmed = url_str.trim();
+    let is_https = trimmed.starts_with("https://");
+    let is_test_http_loopback = options.allow_test_localhost
+        && (trimmed.starts_with("http://127.0.0.1") || trimmed.starts_with("http://localhost"));
+
+    if !is_https && !is_test_http_loopback {
+        return Err(DownloadError::InsecureScheme(url_str.to_string()));
+    }
+
+    let host = extract_download_url_host(trimmed)?;
+
+    if kind == DownloadKind::Update
+        && let Some(update_hosts) = allowed_update_hosts
+    {
+        if update_hosts
+            .iter()
+            .any(|allowed| allowed.eq_ignore_ascii_case(&host))
+        {
+            return Ok(trimmed.to_string());
+        }
+        return Err(DownloadError::DisallowedHost(host));
+    }
+
+    if options.allow_test_localhost && (host == "127.0.0.1" || host == "localhost") {
+        return Ok(trimmed.to_string());
+    }
+
+    if !is_host_allowed_for_kind(kind, &host, &[]) {
+        return Err(DownloadError::DisallowedHost(host));
+    }
+
+    Ok(trimmed.to_string())
+}
+
 /// Validate that a URL uses HTTPS and an allowlisted host for a given download kind.
 pub fn validate_download_url_for_kind(
     url_str: &str,
     kind: DownloadKind,
     options: &DownloadOptions,
 ) -> Result<String, DownloadError> {
-    if options.allow_test_localhost
-        && (url_str.starts_with("http://127.0.0.1") || url_str.starts_with("http://localhost"))
-    {
-        return Ok(url_str.to_string());
-    }
-
-    if !url_str.starts_with("https://") {
-        return Err(DownloadError::InsecureScheme(url_str.to_string()));
-    }
-
-    let after_scheme = &url_str["https://".len()..];
-    let authority = after_scheme.split('/').next().unwrap_or("");
-    let host = authority.split(':').next().unwrap_or("");
-
-    if host.is_empty() {
-        return Err(DownloadError::DisallowedHost("empty".to_string()));
-    }
-
-    if options.allow_test_localhost && (host == "127.0.0.1" || host == "localhost") {
-        return Ok(url_str.to_string());
-    }
-
-    if !is_host_allowed_for_kind(kind, host, &[]) {
-        return Err(DownloadError::DisallowedHost(host.to_string()));
-    }
-
-    Ok(url_str.to_string())
+    validate_download_url_for_kind_with_hosts(url_str, kind, options, None)
 }
 
 /// Backwards-compatible validator defaulting to `DownloadKind::Model`.
@@ -237,6 +324,31 @@ pub fn download_verified_file(
     expected_sha256: &str,
     kind: DownloadKind,
     options: &DownloadOptions,
+    on_progress: Option<ProgressCallback>,
+) -> Result<PathBuf, DownloadError> {
+    download_verified_file_with_hosts(
+        url,
+        target_path,
+        expected_size,
+        expected_sha256,
+        kind,
+        options,
+        None,
+        on_progress,
+    )
+}
+
+/// Download and cryptographically verify a target file using an explicit per-app
+/// update host allowlist for [`DownloadKind::Update`].
+#[allow(clippy::too_many_arguments)]
+pub fn download_verified_file_with_hosts(
+    url: &str,
+    target_path: &Path,
+    expected_size: u64,
+    expected_sha256: &str,
+    kind: DownloadKind,
+    options: &DownloadOptions,
+    allowed_update_hosts: Option<&[String]>,
     mut on_progress: Option<ProgressCallback>,
 ) -> Result<PathBuf, DownloadError> {
     let parent_dir = target_path.parent().unwrap_or_else(|| Path::new("."));
@@ -278,7 +390,8 @@ pub fn download_verified_file(
     }
 
     // 4. Configure HTTP client with NO automatic redirects and follow hops safely
-    let mut response = fetch_with_validated_redirects(url, resumed_bytes, kind, options)?;
+    let mut response =
+        fetch_with_validated_redirects(url, resumed_bytes, kind, options, allowed_update_hosts)?;
 
     let status = response.status();
     let mut file = match status {
@@ -382,11 +495,16 @@ fn fetch_with_validated_redirects(
     resumed_bytes: u64,
     kind: DownloadKind,
     options: &DownloadOptions,
+    allowed_update_hosts: Option<&[String]>,
 ) -> Result<reqwest::blocking::Response, DownloadError> {
-    let client = Client::builder()
+    let mut builder = Client::builder()
         .redirect(Policy::none())
         .connect_timeout(Duration::from_secs(15))
-        .timeout(Duration::from_secs(3600)) // 1 hour ceiling
+        .timeout(Duration::from_secs(3600)); // 1 hour ceiling
+    if options.allow_test_localhost {
+        builder = builder.no_proxy();
+    }
+    let client = builder
         .build()
         .map_err(|e| DownloadError::NetworkError(e.to_string()))?;
 
@@ -394,7 +512,12 @@ fn fetch_with_validated_redirects(
     let mut hops = 0;
 
     loop {
-        validate_download_url_for_kind(&current_url, kind, options)?;
+        validate_download_url_for_kind_with_hosts(
+            &current_url,
+            kind,
+            options,
+            allowed_update_hosts,
+        )?;
 
         let mut req_builder = client.get(&current_url);
         if resumed_bytes > 0 {
@@ -453,7 +576,19 @@ pub fn download_bounded_bytes(
     kind: DownloadKind,
     options: &DownloadOptions,
 ) -> Result<Vec<u8>, DownloadError> {
-    let mut response = fetch_with_validated_redirects(url, 0, kind, options)?;
+    download_bounded_bytes_with_hosts(url, max_bytes, kind, options, None)
+}
+
+/// Download a small bounded payload using an explicit per-app update host allowlist
+/// for [`DownloadKind::Update`].
+pub fn download_bounded_bytes_with_hosts(
+    url: &str,
+    max_bytes: usize,
+    kind: DownloadKind,
+    options: &DownloadOptions,
+    allowed_update_hosts: Option<&[String]>,
+) -> Result<Vec<u8>, DownloadError> {
+    let mut response = fetch_with_validated_redirects(url, 0, kind, options, allowed_update_hosts)?;
     let status = response.status();
     if status != StatusCode::OK {
         return Err(DownloadError::HttpStatus {
@@ -524,4 +659,127 @@ pub fn download_model(
     }
 
     Ok(downloaded_path)
+}
+
+#[cfg(test)]
+mod update_host_policy_tests {
+    use super::*;
+
+    #[test]
+    fn test_manifest_host_and_allowed_hosts_policy() {
+        let opts = DownloadOptions::default();
+
+        // Non-github manifestUrl allows its own host + allowedHosts, and rejects GitHub asset hosts!
+        let hosts = build_update_allowed_hosts(
+            "https://updates.example.com/myapp/stable/manifest.json",
+            &["cdn.example.com".to_string()],
+        )
+        .expect("build hosts");
+        assert!(hosts.contains(&"updates.example.com".to_string()));
+        assert!(hosts.contains(&"cdn.example.com".to_string()));
+        assert!(!hosts.contains(&"github.com".to_string()));
+        assert!(!hosts.contains(&"objects.githubusercontent.com".to_string()));
+        assert!(!hosts.contains(&"release-assets.githubusercontent.com".to_string()));
+
+        assert!(
+            validate_download_url_for_kind_with_hosts(
+                "https://updates.example.com/myapp/stable/manifest.json.sig",
+                DownloadKind::Update,
+                &opts,
+                Some(&hosts),
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_download_url_for_kind_with_hosts(
+                "https://cdn.example.com/releases/app-1.1.0.zip",
+                DownloadKind::Update,
+                &opts,
+                Some(&hosts),
+            )
+            .is_ok()
+        );
+        assert!(matches!(
+            validate_download_url_for_kind_with_hosts(
+                "https://objects.githubusercontent.com/releases/app.zip",
+                DownloadKind::Update,
+                &opts,
+                Some(&hosts),
+            ),
+            Err(DownloadError::DisallowedHost(_))
+        ));
+        assert!(matches!(
+            validate_download_url_for_kind_with_hosts(
+                "https://evil.example.com/app.zip",
+                DownloadKind::Update,
+                &opts,
+                Some(&hosts),
+            ),
+            Err(DownloadError::DisallowedHost(_))
+        ));
+        // HTTP is always rejected in production
+        assert!(matches!(
+            validate_download_url_for_kind_with_hosts(
+                "http://updates.example.com/app.zip",
+                DownloadKind::Update,
+                &opts,
+                Some(&hosts),
+            ),
+            Err(DownloadError::InsecureScheme(_))
+        ));
+
+        // GitHub manifestUrl ALSO allows GitHub asset hosts (and not arbitrary other hosts)
+        let gh_hosts = build_update_allowed_hosts(
+            "https://github.com/org/repo/releases/latest/download/manifest.json",
+            &[],
+        )
+        .expect("build github hosts");
+        assert!(
+            validate_download_url_for_kind_with_hosts(
+                "https://objects.githubusercontent.com/org/repo/app.zip",
+                DownloadKind::Update,
+                &opts,
+                Some(&gh_hosts),
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_download_url_for_kind_with_hosts(
+                "https://release-assets.githubusercontent.com/org/repo/app.zip",
+                DownloadKind::Update,
+                &opts,
+                Some(&gh_hosts),
+            )
+            .is_ok()
+        );
+        assert!(matches!(
+            validate_download_url_for_kind_with_hosts(
+                "https://evil.com/app.zip",
+                DownloadKind::Update,
+                &opts,
+                Some(&gh_hosts),
+            ),
+            Err(DownloadError::DisallowedHost(_))
+        ));
+
+        // Model, Engine, and Runtime allowlists are NEVER expanded by update_allowed_hosts!
+        for kind in [
+            DownloadKind::Model,
+            DownloadKind::Engine,
+            DownloadKind::Runtime,
+        ] {
+            assert!(
+                matches!(
+                    validate_download_url_for_kind_with_hosts(
+                        "https://updates.example.com/file.bin",
+                        kind,
+                        &opts,
+                        Some(&hosts),
+                    ),
+                    Err(DownloadError::DisallowedHost(_))
+                ),
+                "kind {kind:?} must ignore update allowed_hosts"
+            );
+        }
+    }
 }
