@@ -1,0 +1,98 @@
+name: Clean PC Test
+
+# Builds the Phase 5 test bundle on one Windows machine, then runs it on a second,
+# fresh Windows machine that never sees the source code or build output.
+# Start it by hand: GitHub -> Actions -> Clean PC Test -> Run workflow.
+# It publishes nothing and uses no signing credentials.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-bundle:
+    name: Build test bundle
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+
+      - name: Ensure NSIS is installed
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $paths = @("C:\Program Files (x86)\NSIS\makensis.exe", "C:\Program Files\NSIS\makensis.exe")
+          if (-not ($paths | Where-Object { Test-Path $_ })) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Failed to install NSIS" }
+          }
+          $makensis = $paths | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $makensis) { throw "makensis.exe not found after install" }
+          & $makensis -VERSION
+
+      - name: Build bundle
+        shell: powershell
+        run: |
+          # GitHub's default TEMP is a shortened path (RUNNER~1); use a normal one like a real PC.
+          New-Item -ItemType Directory -Force -Path C:\wavical-temp | Out-Null
+          $env:TEMP = "C:\wavical-temp"
+          $env:TMP = "C:\wavical-temp"
+          # cargo writes progress to stderr, which must not count as an error here.
+          $ErrorActionPreference = "Continue"
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\e2e-phase5-build.ps1 -Unsigned
+          exit $LASTEXITCODE
+
+      - name: Upload bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-phase5-bundle
+          path: out/e2e-phase5-bundle
+          if-no-files-found: error
+          retention-days: 3
+
+  clean-pc:
+    name: Run on fresh Windows
+    needs: build-bundle
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      # No checkout on purpose: this machine gets only the bundle.
+      - name: Download bundle
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: e2e-phase5-bundle
+          path: C:\e2e-phase5-bundle
+
+      - name: Run clean-PC test
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force -Path C:\wavical-temp, C:\wavical-result | Out-Null
+          $env:TEMP = "C:\wavical-temp"
+          $env:TMP = "C:\wavical-temp"
+          # Hide the developer tools that GitHub preinstalls.
+          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\Wbem;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          $ErrorActionPreference = "Continue"
+          powershell -NoProfile -ExecutionPolicy Bypass -File C:\e2e-phase5-bundle\e2e-phase5-vm.ps1 | Tee-Object C:\wavical-result\vm-result.txt
+          exit $LASTEXITCODE
+
+      - name: Upload result
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: vm-result
+          path: C:\wavical-result\vm-result.txt
+          if-no-files-found: warn
+          retention-days: 14
