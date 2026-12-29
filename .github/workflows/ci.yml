@@ -97,6 +97,11 @@ jobs:
         with:
           components: rustfmt, clippy
 
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwayland-dev pkg-config
+
       - name: Check code formatting
         run: cargo fmt --all --check
 
@@ -130,6 +135,11 @@ jobs:
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
 
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwayland-dev pkg-config
+
       - name: Build wavical binaries
         run: cargo build -p wavical-cli
 
@@ -145,7 +155,17 @@ jobs:
         run: |
           ./target/debug/wavical init test-app
           cd test-app
-          ../target/debug/wavical build
+          if build_out=$(../target/debug/wavical build 2>&1); then
+            echo "Expected plain 'wavical build' to exit non-zero" >&2
+            exit 1
+          fi
+          if ! grep -Fq "explicit network mode" <<< "$build_out"; then
+            echo "Expected 'explicit network mode' in output, got:" >&2
+            printf '%s\n' "$build_out" >&2
+            exit 1
+          fi
+          printf '{"version": 1}\n' > wavical.allowlist.json
+          ../target/debug/wavical build-safe
           test -f dist/index.html
           test -f dist/styles.css
           test -f dist/wavical-manifest.json
