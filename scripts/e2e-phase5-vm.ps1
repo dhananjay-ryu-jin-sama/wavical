@@ -445,6 +445,27 @@ function Wait-ForHealthReady {
     throw "Timed out after ${TimeoutSec}s waiting for '$HealthPath' to report activeVersion='$ExpectedVersion' and ready=true (last=$lastRaw)"
 }
 
+function Write-ShellLogTail {
+    param(
+        [string]$LogPath,
+        [int]$Lines = 40
+    )
+    Write-Host ("--- Last {0} lines of shell log ({1}) ---" -f $Lines, $LogPath) -ForegroundColor Yellow
+    if ($LogPath -and (Test-Path -LiteralPath $LogPath)) {
+        try {
+            $tail = Get-Content -LiteralPath $LogPath -Tail $Lines -ErrorAction Stop
+            foreach ($line in $tail) {
+                Write-Host "  $line" -ForegroundColor DarkYellow
+            }
+        } catch {
+            Write-Host ("  <failed to read shell log: {0}>" -f $_.Exception.Message) -ForegroundColor DarkYellow
+        }
+    } else {
+        Write-Host "  <shell log not found>" -ForegroundColor DarkYellow
+    }
+    Write-Host "--- End shell log ---" -ForegroundColor Yellow
+}
+
 function Close-ProductionAppGracefully {
     param(
         [System.Diagnostics.Process]$ShellProc,
@@ -725,6 +746,7 @@ try {
     $prodCurrentPath = Join-Path $prodInstallDir "updater\current"
     $prodPreviousPath = Join-Path $prodInstallDir "updater\previous"
     $userDataDir = Join-Path $env:LOCALAPPDATA "Wavical\apps\$appId"
+    $prodShellLogPath = Join-Path $userDataDir "logs\shell.log"
     $running100Proc = $null
     $running105Proc = $null
 
@@ -755,6 +777,7 @@ try {
             $step12Ok = $true
             Set-StepResult "Silent install production 1.0.0, show real window, and wait for health.json 1.0.0 ready=true" "PASS" ("PID={0} hwnd=0x{1:X} title='{2}' health=1.0.0/ready=true" -f $running100Proc.Id, $running100Proc.MainWindowHandle.ToInt64(), $winTitle100)
         } catch {
+            Write-ShellLogTail -LogPath $prodShellLogPath
             Set-StepResult "Silent install production 1.0.0, show real window, and wait for health.json 1.0.0 ready=true" "FAIL" $_.Exception.Message
         }
 
@@ -766,20 +789,27 @@ try {
                 $userDataMarker = Join-Path $userDataDir "e2e-user-data.txt"
                 Write-Utf8NoBom -Path $userDataMarker -Text "keep-me"
 
+                $old100Pid = $running100Proc.Id
                 $inst2 = Start-Process -FilePath $setup105 -ArgumentList "/S" -Wait -PassThru
                 if ($inst2.ExitCode -ne 0) {
                     throw "setup 1.0.5 exited $($inst2.ExitCode)"
+                }
+                try { $running100Proc.Refresh() } catch {}
+                if (-not $running100Proc.HasExited) {
+                    throw "old 1.0.0 process (PID=$old100Pid) is still running after silent upgrade"
                 }
                 $currUp = if (Test-Path -LiteralPath $prodCurrentPath) { (Get-Content -Raw -LiteralPath $prodCurrentPath).Trim() } else { "" }
                 $prevUp = if (Test-Path -LiteralPath $prodPreviousPath) { (Get-Content -Raw -LiteralPath $prodPreviousPath).Trim() } else { "" }
                 $dataKept = Test-Path -LiteralPath $userDataMarker
                 if ($currUp -eq "1.0.5" -and $prevUp -eq "1.0.0" -and $dataKept) {
                     $step13Ok = $true
-                    Set-StepResult "Upgrade 1.0.0 -> 1.0.5 while production app is running" "PASS" "current=1.0.5 previous=1.0.0 userDataKept=true"
+                    Set-StepResult "Upgrade 1.0.0 -> 1.0.5 while production app is running" "PASS" "oldPidExited=$old100Pid current=1.0.5 previous=1.0.0 userDataKept=true"
                 } else {
+                    Write-ShellLogTail -LogPath $prodShellLogPath
                     Set-StepResult "Upgrade 1.0.0 -> 1.0.5 while production app is running" "FAIL" "current=$currUp previous=$prevUp dataKept=$dataKept"
                 }
             } catch {
+                Write-ShellLogTail -LogPath $prodShellLogPath
                 Set-StepResult "Upgrade 1.0.0 -> 1.0.5 while production app is running" "FAIL" $_.Exception.Message
             }
         } else {
@@ -790,27 +820,27 @@ try {
         $step14Ok = $false
         if ($step13Ok) {
             try {
-                # Initial start of 1.0.5: wait for real window and health.json 1.0.5 ready=true
+                # Initial start of 1.0.5: verify process path BEFORE waiting for health.json
                 $proc105 = Start-ProductionAppAndWaitForWindow -LauncherExe $prodLauncher -ShellProcessName $shellProcName -WindowTimeoutSec 25
-                $h105 = Wait-ForHealthReady -HealthPath $prodHealthPath -ExpectedVersion "1.0.5" -TimeoutSec 30
                 $pPath0 = try { $proc105.Path } catch { "" }
-                if ($pPath0 -and ($pPath0 -notlike "*\updater\versions\1.0.5\*")) {
-                    throw "Initial 1.0.5 launch ran unexpected shell path '$pPath0'"
+                if (-not $pPath0 -or ($pPath0 -notlike "*\updater\versions\1.0.5\*")) {
+                    throw "Initial 1.0.5 launch ran unexpected shell path '$pPath0' (PID=$($proc105.Id)); expected path under '\updater\versions\1.0.5\'"
                 }
+                $h105 = Wait-ForHealthReady -HealthPath $prodHealthPath -ExpectedVersion "1.0.5" -TimeoutSec 30
 
                 # Close and start 4 more times; must show a real window and stay on 1.0.5 each time
                 for ($n = 1; $n -le 4; $n++) {
                     Close-ProductionAppGracefully -ShellProc $proc105 -ShellProcessName $shellProcName
                     $proc105 = Start-ProductionAppAndWaitForWindow -LauncherExe $prodLauncher -ShellProcessName $shellProcName -WindowTimeoutSec 25
+                    $pPathN = try { $proc105.Path } catch { "" }
+                    if (-not $pPathN -or ($pPathN -notlike "*\updater\versions\1.0.5\*")) {
+                        throw "Restart #$n ran unexpected shell path '$pPathN' (PID=$($proc105.Id)); expected path under '\updater\versions\1.0.5\'"
+                    }
                     Start-Sleep -Milliseconds 1200
                     $currN = (Get-Content -Raw -LiteralPath $prodCurrentPath).Trim()
                     $healthN = Get-Content -Raw -LiteralPath $prodHealthPath | ConvertFrom-Json
-                    $pPathN = try { $proc105.Path } catch { "" }
                     if ($currN -ne "1.0.5" -or $healthN.activeVersion -ne "1.0.5" -or $healthN.ready -ne $true) {
                         throw "Restart #$n drifted: current='$currN' health.activeVersion='$($healthN.activeVersion)' ready=$($healthN.ready)"
-                    }
-                    if ($pPathN -and ($pPathN -notlike "*\updater\versions\1.0.5\*")) {
-                        throw "Restart #$n ran unexpected shell path '$pPathN'"
                     }
                 }
                 # Leave the final 1.0.5 real window running for step 15 (uninstall while running)
@@ -818,6 +848,7 @@ try {
                 $step14Ok = $true
                 Set-StepResult "Start upgraded 1.0.5 with real window, wait for ready=true, then close and start 4 more times staying on 1.0.5" "PASS" "initial ready=true + 4/4 restarts showed real window and stayed on 1.0.5"
             } catch {
+                Write-ShellLogTail -LogPath $prodShellLogPath
                 Set-StepResult "Start upgraded 1.0.5 with real window, wait for ready=true, then close and start 4 more times staying on 1.0.5" "FAIL" $_.Exception.Message
             }
         } else {
@@ -834,7 +865,15 @@ try {
                     }
                 }
                 $uproc = Start-Process -FilePath $uninst -ArgumentList "/S", "/REMOVE_DATA=1" -Wait -PassThru
-                Start-Sleep -Seconds 2
+                # NSIS copies uninstall.exe to %TEMP%\Au_*.exe and runs asynchronously; wait up to 25s
+                $unDeadline = (Get-Date).AddSeconds(25)
+                while ((Get-Date) -lt $unDeadline) {
+                    $stillCheck = Get-Process -Name $shellProcName -ErrorAction SilentlyContinue
+                    if ((-not $stillCheck) -and (-not (Test-Path -LiteralPath $prodInstallDir)) -and (-not (Test-Path -LiteralPath $startMenuLnk))) {
+                        break
+                    }
+                    Start-Sleep -Milliseconds 250
+                }
                 $stillRunning = Get-Process -Name $shellProcName -ErrorAction SilentlyContinue
                 $installGone = -not (Test-Path -LiteralPath $prodInstallDir)
                 $lnkGone = -not (Test-Path -LiteralPath $startMenuLnk)
@@ -852,9 +891,11 @@ try {
                 if ($uproc.ExitCode -eq 0 -and (-not $stillRunning) -and $installGone -and $lnkGone -and $dataGone -and $hkcuClean) {
                     Set-StepResult "Uninstall 1.0.5 while app is running and verify file/shortcut/HKCU diff clean" "PASS"
                 } else {
+                    Write-ShellLogTail -LogPath $prodShellLogPath
                     Set-StepResult "Uninstall 1.0.5 while app is running and verify file/shortcut/HKCU diff clean" "FAIL" "exit=$($uproc.ExitCode) stillRunning=$($null -ne $stillRunning) installGone=$installGone lnkGone=$lnkGone dataGone=$dataGone hkcuClean=$hkcuClean"
                 }
             } catch {
+                Write-ShellLogTail -LogPath $prodShellLogPath
                 Set-StepResult "Uninstall 1.0.5 while app is running and verify file/shortcut/HKCU diff clean" "FAIL" $_.Exception.Message
             }
         } else {
@@ -862,6 +903,16 @@ try {
         }
     }
 } finally {
+    if ($script:StepResults.Values | Where-Object { $_.Status -eq "FAIL" }) {
+        $e2eShellLog = Join-Path $workRoot "e2e-localappdata\Wavical\apps\$appId\logs\shell.log"
+        if (Test-Path -LiteralPath $e2eShellLog) {
+            Write-ShellLogTail -LogPath $e2eShellLog
+        }
+        $prodShellLog = Join-Path $env:LOCALAPPDATA "Wavical\apps\$appId\logs\shell.log"
+        if (Test-Path -LiteralPath $prodShellLog) {
+            Write-ShellLogTail -LogPath $prodShellLog
+        }
+    }
     Stop-PowerShellUpdateServer -Server $httpServer
     Get-Process -Name "$appId-shell" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $workRoot -Recurse -Force -ErrorAction SilentlyContinue

@@ -436,8 +436,23 @@ fn test_nsis_script_generation_enforces_wp4_rules() {
     assert!(!nsi.contains("!uninstfinalize"));
     assert!(!nsi.contains("WriteRegStr HKLM"));
     assert!(!nsi.contains("DeleteRegKey HKLM"));
-    assert!(nsi.contains(r#"taskkill /IM "Demo App.exe" /T"#));
-    assert!(nsi.contains(r#"taskkill /IM "demo-app-shell.exe" /T"#));
+    assert!(!nsi.contains(r#"taskkill /IM "Demo App.exe" /T"#));
+    assert!(!nsi.contains(r#"taskkill /IM "demo-app-shell.exe" /T"#));
+    assert!(nsi.contains(
+        r#"!insertmacro CloseRunningApp "Installation" "Demo App" "demo-app-shell.exe" "Demo App.exe""#
+    ));
+    assert!(nsi.contains(
+        r#"!insertmacro CloseRunningApp "Uninstall" "Demo App" "demo-app-shell.exe" "Demo App.exe""#
+    ));
+    assert!(nsi.contains("/FO CSV /NH"));
+    assert!(nsi.contains("USERNAME eq $_CloseUser"));
+    assert!(nsi.contains(r#"taskkill.exe$\" /PID $7"#));
+    assert!(nsi.contains(r#"taskkill.exe$\" /F /T /PID $7"#));
+    assert!(nsi.contains("U>= 10000"));
+    assert!(nsi.contains("U>= 5000"));
+    assert!(nsi.contains("did not close cleanly"));
+    assert!(nsi.contains(r#"Uninstall failed: could not remove $INSTDIR\Demo App.exe."#));
+    assert!(nsi.contains(r#"Uninstall failed: could not remove $INSTDIR\updater."#));
     for line in nsi.lines() {
         let code = line.split(';').next().unwrap_or("");
         for tok in code.split_whitespace() {
@@ -877,7 +892,7 @@ mod nsis_runtime_tests {
     use super::*;
     use std::process::Command;
     use wavical_cli::nsis::{
-        CHECK_WEBVIEW2_FUNCTION, NSEXEC_CHECK_MACRO, SET_LNK_AUMI_MACRO,
+        CHECK_WEBVIEW2_FUNCTION, CLOSE_RUNNING_APP_MACRO, NSEXEC_CHECK_MACRO, SET_LNK_AUMI_MACRO,
         UNINSTALL_RESERVED_APP_ID_GUARD_MACRO, WEBVIEW2_EXECWAIT_CHECK_MACRO, find_makensis,
     };
 
@@ -1324,6 +1339,571 @@ SectionEnd
                 .unwrap()
                 .to_string_lossy()
                 .ends_with("-setup-UNSIGNED.exe")
+        );
+    }
+
+    fn is_pid_alive(pid: u32) -> bool {
+        let out = Command::new("powershell")
+            .env_remove("PSModulePath")
+            .args([
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                &format!(
+                    "if (Get-Process -Id {pid} -ErrorAction SilentlyContinue) {{ exit 0 }} else {{ exit 1 }}"
+                ),
+            ])
+            .status();
+        out.is_ok_and(|s| s.success())
+    }
+
+    fn find_process_pids_and_paths(proc_name_no_exe: &str) -> Vec<(u32, String)> {
+        let out = Command::new("powershell")
+            .env_remove("PSModulePath")
+            .env("WAVICAL_TEST_PROC", proc_name_no_exe)
+            .args([
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                "Get-Process -Name $env:WAVICAL_TEST_PROC -ErrorAction SilentlyContinue | ForEach-Object { $p = ''; try { $p = $_.Path } catch {}; Write-Output ($_.Id.ToString() + '|' + $p) }",
+            ])
+            .output()
+            .expect("query processes via powershell");
+        if !out.status.success() {
+            return Vec::new();
+        }
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(|line| {
+                let (id_str, path) = line.trim().split_once('|')?;
+                let pid = id_str.parse::<u32>().ok()?;
+                Some((pid, path.to_string()))
+            })
+            .collect()
+    }
+
+    fn kill_process_by_name(proc_name_no_exe: &str) {
+        let _ = Command::new("powershell")
+            .env_remove("PSModulePath")
+            .env("WAVICAL_TEST_PROC", proc_name_no_exe)
+            .args([
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                "Get-Process -Name $env:WAVICAL_TEST_PROC -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue",
+            ])
+            .status();
+    }
+
+    fn resolve_or_build_real_bins() -> (PathBuf, PathBuf) {
+        use wavical_cli::pe_imports::ensure_no_dynamic_crt_imports;
+
+        let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..");
+
+        let find_valid_existing = |name: &str, check_prod_shell: bool| -> Option<PathBuf> {
+            for rel in [
+                PathBuf::from("target").join("release").join(name),
+                PathBuf::from("target").join("debug").join(name),
+            ] {
+                let p = workspace_root.join(rel);
+                if p.is_file()
+                    && ensure_no_dynamic_crt_imports(&p).is_ok()
+                    && (!check_prod_shell || ensure_production_shell_binary(&p).is_ok())
+                {
+                    return Some(p);
+                }
+            }
+            None
+        };
+
+        let shell = match find_valid_existing("wavical-shell.exe", true) {
+            Some(p) => p,
+            None => {
+                let out = Command::new("cargo")
+                    .args([
+                        "build",
+                        "-j",
+                        "2",
+                        "-p",
+                        "wavical-shell",
+                        "--bin",
+                        "wavical-shell",
+                    ])
+                    .current_dir(&workspace_root)
+                    .output()
+                    .expect("build production wavical-shell");
+                assert!(
+                    out.status.success(),
+                    "failed to build wavical-shell: {}",
+                    String::from_utf8_lossy(&out.stderr)
+                );
+                workspace_root
+                    .join("target")
+                    .join("debug")
+                    .join("wavical-shell.exe")
+            }
+        };
+
+        let launcher = match find_valid_existing("wavical-launcher.exe", false) {
+            Some(p) => p,
+            None => {
+                let out = Command::new("cargo")
+                    .args([
+                        "build",
+                        "-j",
+                        "2",
+                        "-p",
+                        "wavical-launcher",
+                        "--bin",
+                        "wavical-launcher",
+                    ])
+                    .current_dir(&workspace_root)
+                    .output()
+                    .expect("build wavical-launcher");
+                assert!(
+                    out.status.success(),
+                    "failed to build wavical-launcher: {}",
+                    String::from_utf8_lossy(&out.stderr)
+                );
+                workspace_root
+                    .join("target")
+                    .join("debug")
+                    .join("wavical-launcher.exe")
+            }
+        };
+
+        (shell, launcher)
+    }
+
+    #[test]
+    fn test_nsis_runtime_close_running_app_long_appid_over_30_chars() {
+        let dir = tempdir().unwrap();
+        // appId > 30 chars -> shell exe name is 51 chars (> 25-char tasklist table truncation!)
+        let long_app_id = "wavical-long-appid-over-thirty-chars-test";
+        assert!(long_app_id.len() > 30);
+        let shell_exe = format!("{long_app_id}-shell.exe");
+        let launcher_exe = "Long AppId Demo.exe";
+
+        let copied_exe = dir.path().join(&shell_exe);
+        fs::copy(r"C:\Windows\System32\ping.exe", &copied_exe).expect("copy ping.exe");
+
+        let mut child = Command::new(&copied_exe)
+            .args(["127.0.0.1", "-n", "30"])
+            .spawn()
+            .expect("spawn long-named test process");
+        let child_pid = child.id();
+
+        struct ChildGuard {
+            pid: u32,
+            proc_name: String,
+        }
+        impl Drop for ChildGuard {
+            fn drop(&mut self) {
+                if is_pid_alive(self.pid) {
+                    kill_process_by_name(&self.proc_name);
+                }
+            }
+        }
+        let _guard = ChildGuard {
+            pid: child_pid,
+            proc_name: format!("{long_app_id}-shell"),
+        };
+
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        assert!(
+            is_pid_alive(child_pid),
+            "long-named test process must be running before NSIS CloseRunningApp runs"
+        );
+
+        let out_exe = dir.path().join("close_long_appid.exe");
+        let nsi = format!(
+            r#"Unicode true
+SilentInstall silent
+RequestExecutionLevel user
+!include "LogicLib.nsh"
+
+OutFile "{}"
+InstallDir "{}"
+
+{CLOSE_RUNNING_APP_MACRO}
+
+Section
+  !insertmacro CloseRunningApp "Installation" "Long AppId Demo" "{shell_exe}" "{launcher_exe}"
+  FileOpen $9 "$INSTDIR\closed_ok.txt" w
+  FileWrite $9 "OK"
+  FileClose $9
+SectionEnd
+"#,
+            out_exe.display(),
+            dir.path().display()
+        );
+
+        let status = compile_and_run_nsis(dir.path(), "close_long_appid", &nsi, &[]);
+        let _ = child.wait();
+        assert!(
+            status.success(),
+            "CloseRunningApp must detect and force-close >30-char appId process in silent mode"
+        );
+        assert!(
+            !is_pid_alive(child_pid),
+            "long-named process (PID {child_pid}) must have exited"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.path().join("closed_ok.txt")).unwrap(),
+            "OK"
+        );
+    }
+
+    #[test]
+    fn test_nsis_runtime_uninstall_aborts_if_launcher_or_updater_remains() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let dir = tempdir().unwrap();
+        let inst_dir = dir.path().join("inst");
+        let updater_dir = inst_dir.join("updater");
+        fs::create_dir_all(&updater_dir).unwrap();
+        let launcher_path = inst_dir.join("Lock Demo.exe");
+        let locked_updater_file = updater_dir.join("locked.dat");
+        fs::write(&launcher_path, b"launcher").unwrap();
+        fs::write(&locked_updater_file, b"locked").unwrap();
+
+        // Hold an exclusive handle (share_mode=0) on updater\locked.dat so RMDir /r cannot remove it
+        let _lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .share_mode(0)
+            .open(&locked_updater_file)
+            .expect("open exclusive lock on updater\\locked.dat");
+
+        let out_exe = dir.path().join("uninst_locked_check.exe");
+        let nsi = format!(
+            r#"Unicode true
+SilentInstall silent
+RequestExecutionLevel user
+!include "LogicLib.nsh"
+
+OutFile "{}"
+InstallDir "{}"
+
+Section
+  StrCpy $R0 0
+  ${{Do}}
+    Delete "$INSTDIR\Lock Demo.exe"
+    RMDir /r "$INSTDIR\updater"
+    ${{IfNot}} ${{FileExists}} "$INSTDIR\Lock Demo.exe"
+    ${{AndIfNot}} ${{FileExists}} "$INSTDIR\updater\*.*"
+    ${{AndIfNot}} ${{FileExists}} "$INSTDIR\updater"
+      ${{ExitDo}}
+    ${{EndIf}}
+    IntOp $R0 $R0 + 1
+    ${{If}} $R0 >= 2
+      ${{ExitDo}}
+    ${{EndIf}}
+    Sleep 200
+  ${{Loop}}
+
+  ${{If}} ${{FileExists}} "$INSTDIR\Lock Demo.exe"
+    Abort "Uninstall failed: could not remove $INSTDIR\Lock Demo.exe."
+  ${{EndIf}}
+  ${{If}} ${{FileExists}} "$INSTDIR\updater\*.*"
+  ${{OrIf}} ${{FileExists}} "$INSTDIR\updater"
+    Abort "Uninstall failed: could not remove $INSTDIR\updater."
+  ${{EndIf}}
+
+  FileOpen $9 "$INSTDIR\should_not_exist.txt" w
+  FileWrite $9 "BAD"
+  FileClose $9
+SectionEnd
+"#,
+            out_exe.display(),
+            inst_dir.display()
+        );
+
+        let status = compile_and_run_nsis(dir.path(), "uninst_locked_check", &nsi, &[]);
+        assert!(
+            !status.success(),
+            "uninstall must Abort with non-zero exit code when $INSTDIR\\updater cannot be removed"
+        );
+        assert!(
+            !inst_dir.join("should_not_exist.txt").exists(),
+            "uninstall must not continue past failed removal check"
+        );
+    }
+
+    #[test]
+    fn test_nsis_real_install_upgrade_and_uninstall_while_running() {
+        use std::time::{Duration, Instant};
+        use windows_registry::CURRENT_USER;
+
+        let (prod_shell, prod_launcher) = resolve_or_build_real_bins();
+        ensure_production_shell_binary(&prod_shell)
+            .expect("resolved wavical-shell.exe must be a production binary");
+
+        let dir = tempdir().unwrap();
+        // AppId > 30 characters to exercise exact CSV process matching end-to-end as well!
+        let app_id = format!("wavical-r8-e2e-long-appid-test-{}", std::process::id());
+        assert!(app_id.len() > 30);
+        let app_name = format!("Wavical R8 E2E {}", std::process::id());
+        let shell_proc_name = format!("{app_id}-shell");
+
+        let local_app_data = PathBuf::from(
+            std::env::var_os("LOCALAPPDATA").expect("LOCALAPPDATA must be set on Windows"),
+        );
+        let roaming_app_data =
+            PathBuf::from(std::env::var_os("APPDATA").expect("APPDATA must be set on Windows"));
+        let inst_dir = local_app_data.join("Programs").join(&app_id);
+        let user_data_dir = local_app_data.join("Wavical").join("apps").join(&app_id);
+        let start_menu_lnk = roaming_app_data
+            .join("Microsoft")
+            .join("Windows")
+            .join("Start Menu")
+            .join("Programs")
+            .join(format!("{app_name}.lnk"));
+        let reg_uninstall_key =
+            format!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{app_id}");
+
+        struct InstallCleanupGuard {
+            shell_proc_name: String,
+            inst_dir: PathBuf,
+            user_data_dir: PathBuf,
+            start_menu_lnk: PathBuf,
+            reg_uninstall_key: String,
+        }
+        impl Drop for InstallCleanupGuard {
+            fn drop(&mut self) {
+                kill_process_by_name(&self.shell_proc_name);
+                std::thread::sleep(Duration::from_millis(300));
+                let _ = fs::remove_dir_all(&self.inst_dir);
+                let _ = fs::remove_dir_all(&self.user_data_dir);
+                let _ = fs::remove_file(&self.start_menu_lnk);
+                let _ = CURRENT_USER.remove_tree(&self.reg_uninstall_key);
+            }
+        }
+        let _cleanup = InstallCleanupGuard {
+            shell_proc_name: shell_proc_name.clone(),
+            inst_dir: inst_dir.clone(),
+            user_data_dir: user_data_dir.clone(),
+            start_menu_lnk: start_menu_lnk.clone(),
+            reg_uninstall_key: reg_uninstall_key.clone(),
+        };
+
+        let build_installer_for_version = |ver: &str| -> PathBuf {
+            let proj = dir.path().join(format!("proj-{ver}"));
+            let dist = proj.join("dist");
+            fs::create_dir_all(&dist).unwrap();
+            fs::write(
+                proj.join("wavical.config.js"),
+                format!(
+                    r#"export default {{
+  appId: '{app_id}',
+  app: {{
+    name: '{app_name}',
+    version: '{ver}',
+    publisher: 'Wavical Test',
+    description: 'R8 Real Windows Installer Test'
+  }},
+  window: {{ width: 480, height: 320, title: 'R8 E2E {ver}' }},
+  capabilities: {{}}
+}};
+"#
+                ),
+            )
+            .unwrap();
+
+            let html =
+                format!("<!doctype html><html><body><h1>Wavical R8 E2E {ver}</h1></body></html>");
+            fs::write(dist.join("index.html"), html.as_bytes()).unwrap();
+            let mut assets = BTreeMap::new();
+            assets.insert("index.html".to_string(), sha256_hex(html.as_bytes()));
+            let manifest = WavicalManifest {
+                app_id: app_id.clone(),
+                version: ver.to_string(),
+                mode: Some("ultra-safe".to_string()),
+                allowlist_sha256: None,
+                inline_script_hashes: BTreeMap::new(),
+                capabilities: BTreeMap::new(),
+                assets,
+                backend: None,
+                runtime: None,
+                remote_url: None,
+                external_links: None,
+                runtime_settings: None,
+            };
+            fs::write(
+                dist.join("wavical-manifest.json"),
+                serde_json::to_vec_pretty(&manifest).unwrap(),
+            )
+            .unwrap();
+
+            let outputs = run_package_with_bins(
+                &PackageArgs {
+                    dir: proj,
+                    unsigned: true,
+                    bundle_runtime: false,
+                    portable_only: false,
+                    offline_webview2: false,
+                    previous_launcher_version: Some(1),
+                },
+                Some(&prod_shell),
+                Some(&prod_launcher),
+            )
+            .expect("wavical package --unsigned must build NSIS installer");
+            outputs.setup_exe.expect("setup_exe must be produced")
+        };
+
+        let setup_100 = build_installer_for_version("1.0.0");
+        let setup_105 = build_installer_for_version("1.0.5");
+
+        // 1. Silent install 1.0.0
+        let inst1 = Command::new(&setup_100)
+            .arg("/S")
+            .status()
+            .expect("run 1.0.0 silent install");
+        assert!(inst1.success(), "1.0.0 silent install must exit 0");
+
+        let launcher_exe = inst_dir.join(format!("{app_name}.exe"));
+        let health_path = inst_dir.join("updater").join("health.json");
+        let current_path = inst_dir.join("updater").join("current");
+        let previous_path = inst_dir.join("updater").join("previous");
+        assert!(launcher_exe.is_file(), "installed launcher must exist");
+        assert_eq!(fs::read_to_string(&current_path).unwrap().trim(), "1.0.0");
+
+        let wait_for_health_ready = |expected_ver: &str| {
+            let deadline = Instant::now() + Duration::from_secs(30);
+            let mut last = String::from("<missing>");
+            while Instant::now() < deadline {
+                if let Ok(raw) = fs::read_to_string(&health_path) {
+                    last = raw.trim().to_string();
+                    if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
+                        && val.get("activeVersion").and_then(|v| v.as_str()) == Some(expected_ver)
+                        && val.get("ready").and_then(|v| v.as_bool()) == Some(true)
+                    {
+                        return;
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            panic!(
+                "timed out waiting for health.json activeVersion={expected_ver} ready=true (last={last})"
+            );
+        };
+
+        // 2. Open the real 1.0.0 app and wait for health.json ready=true
+        let launch_100 = Command::new(&launcher_exe)
+            .current_dir(&inst_dir)
+            .status()
+            .expect("launch installed 1.0.0 app");
+        assert!(
+            launch_100.success(),
+            "installed 1.0.0 launcher must exit 0 after spawning shell"
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(25);
+        let old_pid = loop {
+            let procs = find_process_pids_and_paths(&shell_proc_name);
+            if let Some((pid, _)) = procs.first() {
+                break *pid;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "1.0.0 shell process '{shell_proc_name}' never started"
+            );
+            std::thread::sleep(Duration::from_millis(200));
+        };
+        wait_for_health_ready("1.0.0");
+        assert!(
+            is_pid_alive(old_pid),
+            "1.0.0 shell (PID {old_pid}) must still be running before silent upgrade"
+        );
+
+        // 3. Silent upgrade 1.0.0 -> 1.0.5 WHILE 1.0.0 is running
+        let inst2 = Command::new(&setup_105)
+            .arg("/S")
+            .status()
+            .expect("run 1.0.5 silent upgrade");
+        assert!(
+            inst2.success(),
+            "1.0.5 silent upgrade while 1.0.0 is running must exit 0"
+        );
+        assert!(
+            !is_pid_alive(old_pid),
+            "old 1.0.0 PID {old_pid} must be gone after silent upgrade"
+        );
+        assert_eq!(fs::read_to_string(&current_path).unwrap().trim(), "1.0.5");
+        assert_eq!(fs::read_to_string(&previous_path).unwrap().trim(), "1.0.0");
+
+        // 4. Open upgraded 1.0.5, verify process path & health.json ready=true
+        let launch_105 = Command::new(&launcher_exe)
+            .current_dir(&inst_dir)
+            .status()
+            .expect("launch upgraded 1.0.5 app");
+        assert!(
+            launch_105.success(),
+            "upgraded 1.0.5 launcher must exit 0 after spawning shell"
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(25);
+        let (new_pid, new_path) = loop {
+            let procs = find_process_pids_and_paths(&shell_proc_name);
+            if let Some((pid, path)) = procs.first() {
+                break (*pid, path.clone());
+            }
+            assert!(
+                Instant::now() < deadline,
+                "1.0.5 shell process '{shell_proc_name}' never started"
+            );
+            std::thread::sleep(Duration::from_millis(200));
+        };
+        assert_ne!(new_pid, old_pid, "upgraded 1.0.5 must have a new PID");
+        assert!(
+            new_path
+                .to_ascii_lowercase()
+                .contains(r"\updater\versions\1.0.5\"),
+            "upgraded shell must run from updater\\versions\\1.0.5\\, got '{new_path}'"
+        );
+        wait_for_health_ready("1.0.5");
+
+        // 5. Silent uninstall WHILE 1.0.5 is open -> process gone, folder gone
+        let uninst = inst_dir.join("uninstall.exe");
+        assert!(uninst.is_file(), "uninstall.exe must exist");
+        let un_status = Command::new(&uninst)
+            .args(["/S", "/REMOVE_DATA=1"])
+            .status()
+            .expect("run silent uninstall");
+        assert!(un_status.success(), "uninstall.exe /S must exit 0");
+
+        // NSIS copies uninstall.exe to %TEMP%\Au_*.exe and executes asynchronously; wait up to 25s
+        let un_deadline = Instant::now() + Duration::from_secs(25);
+        while Instant::now() < un_deadline {
+            let procs = find_process_pids_and_paths(&shell_proc_name);
+            if procs.is_empty() && !inst_dir.exists() && !start_menu_lnk.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+
+        assert!(
+            find_process_pids_and_paths(&shell_proc_name).is_empty(),
+            "shell process '{shell_proc_name}' must be gone after silent uninstall"
+        );
+        assert!(
+            !inst_dir.exists(),
+            "install folder '{}' must be gone after silent uninstall",
+            inst_dir.display()
+        );
+        assert!(
+            !start_menu_lnk.exists(),
+            "Start Menu shortcut '{}' must be gone after silent uninstall",
+            start_menu_lnk.display()
+        );
+        assert!(
+            CURRENT_USER.open(&reg_uninstall_key).is_err(),
+            "HKCU Uninstall key '{reg_uninstall_key}' must be gone after silent uninstall"
         );
     }
 }

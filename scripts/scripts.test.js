@@ -862,21 +862,26 @@ describe("scripts/verify-package.js", () => {
         skipA10Check: true,
       });
 
+      const devShellKey = Object.keys(initialRes.hashes).find((k) =>
+        k.startsWith("wavical-shell-dev")
+      );
+      assert.ok(devShellKey, "initialRes.hashes must contain a wavical-shell-dev key");
+
       const auditsDir = path.join(tmp, "docs", "audits");
       fs.mkdirSync(auditsDir, { recursive: true });
       const a10MdPath = path.join(auditsDir, "A10_release_1.2.0.md");
       fs.writeFileSync(
         a10MdPath,
         `| File | Size (bytes) | SHA-256 |\n|---|---:|---|\n` +
-          `| \`bin/wavical.exe\` | 1 | \`${initialRes.hashes["wavical.exe"] || initialRes.hashes["wavical"]}\` |\n` +
-          `| \`bin/wavical-shell.exe\` | 1 | \`${initialRes.hashes["wavical-shell.exe"] || initialRes.hashes["wavical-shell"]}\` |\n` +
-          `| \`bin/wavical-shell-dev.exe\` | 1 | \`${"0".repeat(64)}\` |\n` +
-          `| \`bin/wavical-launcher.exe\` | 1 | \`${initialRes.hashes["wavical-launcher.exe"] || initialRes.hashes["wavical-launcher"]}\` |\n`,
+          Object.entries(initialRes.hashes)
+            .map(([n, h]) => `| \`bin/${n}\` | 1 | \`${n === devShellKey ? "0".repeat(64) : h}\` |`)
+            .join("\n") +
+          "\n",
         "utf8"
       );
 
       const parsedA10 = parseA10HashesFromMarkdown(fs.readFileSync(a10MdPath, "utf8"));
-      assert.equal(parsedA10["wavical-shell-dev.exe"], "0".repeat(64));
+      assert.equal(parsedA10[devShellKey], "0".repeat(64));
 
       execFileSync("git", ["init"], { cwd: tmp, stdio: "pipe" });
       execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: tmp, stdio: "pipe" });

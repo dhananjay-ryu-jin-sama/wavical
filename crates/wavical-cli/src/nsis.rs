@@ -221,6 +221,243 @@ pub const UNINSTALL_RESERVED_APP_ID_GUARD_MACRO: &str = r#"!macro GuardUninstall
   ${EndIf}
 !macroend"#;
 
+/// Shared NSIS macro used by both install (`EnsureAppNotRunning`) and uninstall (`Section "Uninstall"`).
+///
+/// Behavior:
+/// 1. Resolves the current Windows user (`DOMAIN\USER` via `Secur32::GetUserNameExW`, falling back
+///    to `USERDOMAIN`/`USERNAME`) and ONLY inspects/targets processes owned by that user.
+/// 2. Uses `tasklist.exe /FO CSV /NH` with exact quoted `"<exe>","` matching so long image names
+///    (>25 characters, which `tasklist` table output truncates) are always detected accurately.
+/// 3. Asks running shell (and launcher, if running) processes to close gracefully via
+///    `taskkill.exe /PID <pid>` WITHOUT `/T` (so WebView2 child processes don't block the parent's
+///    graceful close), then polls for up to 10 seconds until both shell and launcher have exited.
+/// 4. If still running after 10 s: interactive mode prompts before force closing; silent mode force
+///    closes immediately with `taskkill.exe /F /T /PID <pid>`.
+/// 5. Polls again for up to 5 seconds; if still running, `Abort`s with a non-zero exit code BEFORE
+///    any file, shortcut, or registry change occurs.
+pub const CLOSE_RUNNING_APP_MACRO: &str = r#"Var _CloseUser
+Var _CloseFound
+Var _CloseTickStart
+Var _CloseTickNow
+
+!macro _ResolveCurrentUser
+  StrCpy $_CloseUser ""
+  System::Call 'Secur32::GetUserNameExW(i 2, w .r0, *i ${NSIS_MAX_STRLEN}) i .r1'
+  IntOp $1 $1 & 0xFF
+  ${If} $1 != 0
+  ${AndIf} $0 != ""
+    StrCpy $_CloseUser $0
+  ${Else}
+    ReadEnvStr $0 "USERNAME"
+    ReadEnvStr $1 "USERDOMAIN"
+    ${If} $0 != ""
+      ${If} $1 != ""
+        StrCpy $_CloseUser "$1\$0"
+      ${Else}
+        StrCpy $_CloseUser "$0"
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  ${If} $_CloseUser == ""
+    Abort "Failed to determine current Windows user name."
+  ${EndIf}
+!macroend
+
+!macro _QueryOrKillExe exe mode
+  StrCpy $_CloseFound "0"
+  nsExec::ExecToStack "$\"$SYSDIR\tasklist.exe$\" /FO CSV /NH /FI $\"IMAGENAME eq ${exe}$\" /FI $\"USERNAME eq $_CloseUser$\""
+  Pop $0
+  Pop $1
+  ${If} $0 != "0"
+    Abort "Failed to check running processes for ${exe} (tasklist exit $0)."
+  ${EndIf}
+  StrCpy $2 "$\"${exe}$\",$\""
+  StrLen $3 $2
+  StrCpy $4 $1
+  ${DoWhile} $4 != ""
+    StrCpy $5 $4 1
+    ${If} $5 == "$\r"
+    ${OrIf} $5 == "$\n"
+      StrCpy $4 $4 "" 1
+      ${Continue}
+    ${EndIf}
+    StrCpy $5 $4 $3
+    ${If} $5 == $2
+      StrCpy $_CloseFound "1"
+      !if "${mode}" == "check"
+        ${ExitDo}
+      !else
+        StrCpy $6 $4 "" $3
+        StrCpy $7 ""
+        ${DoWhile} $6 != ""
+          StrCpy $5 $6 1
+          ${If} $5 == "$\""
+            ${ExitDo}
+          ${EndIf}
+          StrCpy $7 "$7$5"
+          StrCpy $6 $6 "" 1
+        ${Loop}
+        ${If} $7 != ""
+          IntOp $8 $7 + 0
+          ${If} $7 == $8
+          ${AndIf} $8 > 0
+            !if "${mode}" == "graceful"
+              nsExec::ExecToStack "$\"$SYSDIR\taskkill.exe$\" /PID $7"
+              Pop $8
+              Pop $9
+            !else if "${mode}" == "force"
+              nsExec::ExecToStack "$\"$SYSDIR\taskkill.exe$\" /F /T /PID $7"
+              Pop $8
+              Pop $9
+            !endif
+          ${EndIf}
+        ${EndIf}
+      !endif
+    ${EndIf}
+    ${DoWhile} $4 != ""
+      StrCpy $5 $4 1
+      StrCpy $4 $4 "" 1
+      ${If} $5 == "$\n"
+        ${ExitDo}
+      ${EndIf}
+    ${Loop}
+  ${Loop}
+!macroend
+
+!macro CloseRunningApp action_label app_name shell_exe launcher_exe
+  !define _close_done "_close_done_${__LINE__}"
+  !define _close_graceful "_close_graceful_${__LINE__}"
+  !define _close_force "_close_force_${__LINE__}"
+
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  Push $5
+  Push $6
+  Push $7
+  Push $8
+  Push $9
+
+  !insertmacro _ResolveCurrentUser
+
+  !insertmacro _QueryOrKillExe "${shell_exe}" "check"
+  ${If} $_CloseFound == "0"
+    !insertmacro _QueryOrKillExe "${launcher_exe}" "check"
+  ${EndIf}
+  ${If} $_CloseFound == "0"
+    Goto ${_close_done}
+  ${EndIf}
+
+  ${IfNot} ${Silent}
+    MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "${app_name} is currently running. Click OK to close it and continue, or Cancel to abort." IDOK ${_close_graceful}
+    Pop $9
+    Pop $8
+    Pop $7
+    Pop $6
+    Pop $5
+    Pop $4
+    Pop $3
+    Pop $2
+    Pop $1
+    Pop $0
+    Abort "${action_label} cancelled while ${app_name} is running."
+  ${EndIf}
+
+  ${_close_graceful}:
+  ; Ask shell (and launcher, if running) to close gracefully WITHOUT /T
+  !insertmacro _QueryOrKillExe "${shell_exe}" "graceful"
+  !insertmacro _QueryOrKillExe "${launcher_exe}" "graceful"
+
+  ; Poll for up to 10 s until both shell and launcher have exited
+  System::Call 'kernel32::GetTickCount() i .r0'
+  StrCpy $_CloseTickStart $0
+  ${Do}
+    !insertmacro _QueryOrKillExe "${shell_exe}" "check"
+    ${If} $_CloseFound == "0"
+      !insertmacro _QueryOrKillExe "${launcher_exe}" "check"
+    ${EndIf}
+    ${If} $_CloseFound == "0"
+      Goto ${_close_done}
+    ${EndIf}
+    System::Call 'kernel32::GetTickCount() i .r0'
+    IntOp $_CloseTickNow $0 - $_CloseTickStart
+    ${If} $_CloseTickNow U>= 10000
+      ${ExitDo}
+    ${EndIf}
+    Sleep 250
+  ${Loop}
+
+  ; Still running after 10 s: interactive prompts before force closing; silent force closes with /F /T
+  ${IfNot} ${Silent}
+    MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "${app_name} did not close cleanly. Click OK to force close it and continue, or Cancel to abort." IDOK ${_close_force}
+    Pop $9
+    Pop $8
+    Pop $7
+    Pop $6
+    Pop $5
+    Pop $4
+    Pop $3
+    Pop $2
+    Pop $1
+    Pop $0
+    Abort "${action_label} cancelled because ${app_name} could not be closed."
+  ${EndIf}
+
+  ${_close_force}:
+  !insertmacro _QueryOrKillExe "${shell_exe}" "force"
+  !insertmacro _QueryOrKillExe "${launcher_exe}" "force"
+
+  ; Poll again for up to 5 s until both shell and launcher have exited
+  System::Call 'kernel32::GetTickCount() i .r0'
+  StrCpy $_CloseTickStart $0
+  ${Do}
+    !insertmacro _QueryOrKillExe "${shell_exe}" "check"
+    ${If} $_CloseFound == "0"
+      !insertmacro _QueryOrKillExe "${launcher_exe}" "check"
+    ${EndIf}
+    ${If} $_CloseFound == "0"
+      Goto ${_close_done}
+    ${EndIf}
+    System::Call 'kernel32::GetTickCount() i .r0'
+    IntOp $_CloseTickNow $0 - $_CloseTickStart
+    ${If} $_CloseTickNow U>= 5000
+      ${ExitDo}
+    ${EndIf}
+    Sleep 250
+  ${Loop}
+
+  DetailPrint "Unable to close running ${app_name} processes."
+  Pop $9
+  Pop $8
+  Pop $7
+  Pop $6
+  Pop $5
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+  Abort "Unable to close ${app_name}. Please close it manually and retry."
+
+  ${_close_done}:
+  Pop $9
+  Pop $8
+  Pop $7
+  Pop $6
+  Pop $5
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+
+  !undef _close_done
+  !undef _close_graceful
+  !undef _close_force
+!macroend"#;
+
 /// Parameters for generating an NSIS `.nsi` installer script from `out/staging/`.
 #[derive(Debug, Clone)]
 pub struct NsisScriptParams {
@@ -452,6 +689,8 @@ Var RemoveAppDataState
 
 {UNINSTALL_RESERVED_APP_ID_GUARD_MACRO}
 
+{CLOSE_RUNNING_APP_MACRO}
+
 UninstPage custom un.DataConfirmPage un.DataConfirmPageLeave
 !insertmacro MUI_UNPAGE_INSTFILES
 
@@ -467,28 +706,7 @@ FunctionEnd
 {CHECK_WEBVIEW2_FUNCTION}
 
 Function EnsureAppNotRunning
-  nsExec::ExecToStack 'cmd /c tasklist /FI "IMAGENAME eq {shell_exe}" /NH | findstr /I "{shell_exe}"'
-  Pop $0
-  Pop $1
-  StrCmp $0 "0" app_running
-  nsExec::ExecToStack 'cmd /c tasklist /FI "IMAGENAME eq {launcher_exe}" /NH | findstr /I "{launcher_exe}"'
-  Pop $0
-  Pop $1
-  StrCmp $0 "0" app_running
-    Return
-  app_running:
-    ${{IfNot}} ${{Silent}}
-      MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "{app_name} is currently running. Click OK to close it and continue, or Cancel to abort." IDOK do_kill
-      Abort "Installation cancelled while application is running."
-    ${{EndIf}}
-    do_kill:
-      nsExec::ExecToStack 'taskkill /IM "{shell_exe}" /T'
-      Pop $1
-      Pop $2
-      nsExec::ExecToStack 'taskkill /IM "{launcher_exe}" /T'
-      Pop $1
-      Pop $2
-      Sleep 1000
+  !insertmacro CloseRunningApp "Installation" "{app_name}" "{shell_exe}" "{launcher_exe}"
 FunctionEnd
 
 Section "{app_name} (Required)" SecMain
@@ -578,35 +796,38 @@ Function un.DataConfirmPageLeave
 FunctionEnd
 
 Section "Uninstall"
-  nsExec::ExecToStack 'cmd /c tasklist /FI "IMAGENAME eq {shell_exe}" /NH | findstr /I "{shell_exe}"'
-  Pop $0
-  Pop $1
-  StrCmp $0 "0" un_running
-  nsExec::ExecToStack 'cmd /c tasklist /FI "IMAGENAME eq {launcher_exe}" /NH | findstr /I "{launcher_exe}"'
-  Pop $0
-  Pop $1
-  StrCmp $0 "0" un_running
-    Goto un_clean
-  un_running:
-    ${{IfNot}} ${{Silent}}
-      MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "{app_name} is currently running. Click OK to close it and uninstall, or Cancel to abort." IDOK un_kill
-      Abort "Uninstall cancelled while application is running."
+  !insertmacro CloseRunningApp "Uninstall" "{app_name}" "{shell_exe}" "{launcher_exe}"
+
+  ; Retry removal briefly to absorb transient post-exit file-lock release on Windows
+  StrCpy $R0 0
+  ${{Do}}
+    Delete "$INSTDIR\{launcher_exe}"
+    RMDir /r "$INSTDIR\updater"
+    ${{IfNot}} ${{FileExists}} "$INSTDIR\{launcher_exe}"
+    ${{AndIfNot}} ${{FileExists}} "$INSTDIR\updater\*.*"
+    ${{AndIfNot}} ${{FileExists}} "$INSTDIR\updater"
+      ${{ExitDo}}
     ${{EndIf}}
-    un_kill:
-      nsExec::ExecToStack 'taskkill /IM "{shell_exe}" /T'
-      Pop $1
-      Pop $2
-      nsExec::ExecToStack 'taskkill /IM "{launcher_exe}" /T'
-      Pop $1
-      Pop $2
-      Sleep 1000
-  un_clean:
+    IntOp $R0 $R0 + 1
+    ${{If}} $R0 >= 4
+      ${{ExitDo}}
+    ${{EndIf}}
+    Sleep 500
+  ${{Loop}}
+
+  ${{If}} ${{FileExists}} "$INSTDIR\{launcher_exe}"
+    DetailPrint "Uninstall failed: launcher still exists at $INSTDIR\{launcher_exe}."
+    Abort "Uninstall failed: could not remove $INSTDIR\{launcher_exe}."
+  ${{EndIf}}
+  ${{If}} ${{FileExists}} "$INSTDIR\updater\*.*"
+  ${{OrIf}} ${{FileExists}} "$INSTDIR\updater"
+    DetailPrint "Uninstall failed: updater directory still exists at $INSTDIR\updater."
+    Abort "Uninstall failed: could not remove $INSTDIR\updater."
+  ${{EndIf}}
 
   Delete "$SMPROGRAMS\{app_name}.lnk"
   Delete "$DESKTOP\{app_name}.lnk"
-  Delete "$INSTDIR\{launcher_exe}"
   Delete "$INSTDIR\uninstall.exe"
-  RMDir /r "$INSTDIR\updater"
   RMDir "$INSTDIR"
 
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{app_id}"

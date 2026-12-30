@@ -1,8 +1,6 @@
 name: Release Canary
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       dry_run:
@@ -46,10 +44,13 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - name: Install cargo-audit and cargo-deny
+      - name: Install cargo-deny
         uses: taiki-e/install-action@5488ac5a951645ce95062214902ac4b6bc1a1037 # v2
         with:
-          tool: cargo-audit,cargo-deny
+          tool: cargo-deny
+
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
 
       - name: Ensure NSIS (makensis) is installed
         shell: pwsh
@@ -71,6 +72,9 @@ jobs:
 
       - name: Build workspace
         run: cargo build --workspace
+
+      - name: Fetch Cargo dependencies for offline supply-chain tests
+        run: cargo fetch --locked
 
       - name: Run workspace tests
         run: cargo test --workspace
@@ -141,7 +145,7 @@ jobs:
             $baseVersion = "0.5.0"
           }
           $canaryVersion = "$baseVersion-canary.${{ github.run_number }}"
-          $isDryRun = ("${{ inputs.dry_run }}" -eq "true") -or ("${{ vars.RELEASE_DRY_RUN }}" -eq "true") -or ("${{ github.event_name }}" -ne "push") -or ("${{ github.ref }}" -ne "refs/heads/main")
+          $isDryRun = ("${{ inputs.dry_run }}" -eq "true") -or ("${{ vars.RELEASE_DRY_RUN }}" -eq "true") -or ("${{ github.ref }}" -ne "refs/heads/main")
           "base_version=$baseVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "version=$canaryVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "tag=v$canaryVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append

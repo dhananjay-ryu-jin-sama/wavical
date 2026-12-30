@@ -59,6 +59,9 @@ jobs:
       - name: Run clippy
         run: cargo clippy --workspace -- -D warnings
 
+      - name: Fetch Cargo dependencies for offline supply-chain tests
+        run: cargo fetch --locked
+
       - name: Run unit & property tests
         run: cargo test --workspace
 
