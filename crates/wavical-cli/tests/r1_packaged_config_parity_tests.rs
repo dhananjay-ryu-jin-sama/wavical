@@ -628,10 +628,13 @@ fn test_r1_packaged_vs_dev_full_window_config_parity_and_hard_rule_4() {
         packaged_cfg["networkHasManifestAssets"],
         serde_json::json!(true)
     );
-    let expected_updater_dir = install_dir.join("updater").display().to_string();
+    // Compare real locations: TEMP can be an 8.3 short path (`RUNNER~1`) on some machines.
+    let updater_dir = packaged_cfg["updaterDir"]
+        .as_str()
+        .expect("packaged app must report updaterDir");
     assert_eq!(
-        packaged_cfg["updaterDir"].as_str(),
-        Some(expected_updater_dir.as_str()),
+        fs::canonicalize(updater_dir).expect("updaterDir must exist"),
+        fs::canonicalize(install_dir.join("updater")).expect("installed updater/ must exist"),
         "packaged app must derive updaterDir from installed updater/ layout"
     );
 }

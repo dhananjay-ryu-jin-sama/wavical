@@ -1,0 +1,4 @@
+# Same line endings on every machine; tests compare source and lock file text.
+* text=auto eol=lf
+*.png binary
+*.ico binary

@@ -249,17 +249,16 @@ fn test_e2e_error_build_invalid_outdir() {
     wavical_cli::run_init(&target, false).expect("scaffold");
 
     let wavical_bin = env!("CARGO_BIN_EXE_wavical");
-    let invalid_path = if cfg!(windows) {
-        "C:\\Windows\\System32\\wavical_test_forbidden_outdir"
-    } else {
-        "/root/wavical_test_forbidden_outdir"
-    };
+    // A directory can never be created below a regular file, not even as admin or root.
+    let blocker = temp_root.path().join("not-a-directory");
+    std::fs::write(&blocker, b"file").expect("write blocker file");
+    let invalid_path = blocker.join("outdir");
 
     let out = Command::new(wavical_bin)
         .arg("build-ultra-safe")
         .arg(&target)
         .arg("--outdir")
-        .arg(invalid_path)
+        .arg(&invalid_path)
         .output()
         .expect("execute build");
 

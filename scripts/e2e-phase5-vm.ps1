@@ -445,6 +445,53 @@ function Wait-ForHealthReady {
     throw "Timed out after ${TimeoutSec}s waiting for '$HealthPath' to report activeVersion='$ExpectedVersion' and ready=true (last=$lastRaw)"
 }
 
+# Registry locations where Windows itself records programs that were run. No installer or app
+# code writes here, and Windows keeps them after any app is uninstalled. Keep this list narrow:
+# anything not matched is treated as a leftover from Wavical and fails the test.
+$script:WindowsOwnedRegPatterns = @(
+    '\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\Shell\\MuiCache$',
+    '\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Compatibility Assistant(\\|$)',
+    '\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FeatureUsage(\\|$)',
+    '\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\UserAssist(\\|$)',
+    '\\Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings(\\|$)',
+    '\\Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore(\\|$)',
+    '\\Software\\Microsoft\\DirectInput(\\|$)',
+    '\\System\\GameConfigStore(\\|$)'
+)
+
+# Return "key" / "key :: value" entries of a .reg export that mention $AppId.
+function Get-RegAppEntries {
+    param([string]$RegPath, [string]$AppId)
+    $needle = [regex]::Escape($AppId)
+    $key = ""
+    foreach ($line in [System.IO.File]::ReadLines($RegPath)) {
+        if ($line.StartsWith("[")) {
+            $key = $line.Trim().TrimStart("[").TrimEnd("]")
+            if ($key -match $needle) { $key }
+        } elseif ($line -match $needle) {
+            "$key :: $line"
+        }
+    }
+}
+
+# Compare two .reg exports; split new entries into Windows-owned traces and real leftovers.
+function Compare-RegAppEntries {
+    param([string]$BeforePath, [string]$AfterPath, [string]$AppId)
+    $before = @(Get-RegAppEntries -RegPath $BeforePath -AppId $AppId)
+    $new = @(Get-RegAppEntries -RegPath $AfterPath -AppId $AppId | Where-Object { $before -notcontains $_ })
+    $traces = @()
+    $leftovers = @()
+    foreach ($entry in $new) {
+        $entryKey = ($entry -split ' :: ', 2)[0]
+        $owned = $false
+        foreach ($pattern in $script:WindowsOwnedRegPatterns) {
+            if ($entryKey -match $pattern) { $owned = $true; break }
+        }
+        if ($owned) { $traces += $entry } else { $leftovers += $entry }
+    }
+    return @{ Traces = $traces; Leftovers = $leftovers }
+}
+
 function Write-ShellLogTail {
     param(
         [string]$LogPath,
@@ -869,7 +916,7 @@ try {
                 $unDeadline = (Get-Date).AddSeconds(25)
                 while ((Get-Date) -lt $unDeadline) {
                     $stillCheck = Get-Process -Name $shellProcName -ErrorAction SilentlyContinue
-                    if ((-not $stillCheck) -and (-not (Test-Path -LiteralPath $prodInstallDir)) -and (-not (Test-Path -LiteralPath $startMenuLnk))) {
+                    if ((-not $stillCheck) -and (-not (Test-Path -LiteralPath $prodInstallDir)) -and (-not (Test-Path -LiteralPath $startMenuLnk)) -and (-not (Test-Path -LiteralPath $userDataDir)) -and (-not (Test-Path -LiteralPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$appId"))) {
                         break
                     }
                     Start-Sleep -Milliseconds 250
@@ -883,8 +930,10 @@ try {
                 if (Test-Path -LiteralPath $beforeReg) {
                     $regAfterProc = Start-Process -FilePath "reg.exe" -ArgumentList @("export", "HKCU", "`"$afterReg`"", "/y") -Wait -PassThru -NoNewWindow
                     if ($regAfterProc.ExitCode -eq 0 -and (Test-Path -LiteralPath $afterReg)) {
-                        $hkcuDiff = Compare-Object (Get-Content -LiteralPath $beforeReg) (Get-Content -LiteralPath $afterReg) | Where-Object { $_.InputObject -match $appId }
-                        $hkcuClean = ($null -eq $hkcuDiff)
+                        $hkcuDiff = Compare-RegAppEntries -BeforePath $beforeReg -AfterPath $afterReg -AppId $appId
+                        foreach ($entry in $hkcuDiff.Traces) { Write-Host "  [Windows history, ignored] $entry" -ForegroundColor DarkGray }
+                        foreach ($entry in $hkcuDiff.Leftovers) { Write-Host "  [HKCU LEFTOVER] $entry" -ForegroundColor Red }
+                        $hkcuClean = ($hkcuDiff.Leftovers.Count -eq 0)
                     }
                 }
 
