@@ -212,11 +212,12 @@ fn test_dev_shell_never_packaged_by_path_marker_or_hash() {
     fs::write(&hooks, b"MZ...WAVICAL_TEST_HOOKS_V1_MARKER...").unwrap();
     assert!(ensure_production_shell_binary(&hooks).is_err());
 
-    // 3. Hash match against sibling wavical-shell-dev.exe
+    // 3. Hash match against sibling wavical-shell-dev (`.exe` on Windows only)
     let pair_dir = dir.path().join("pair");
     fs::create_dir_all(&pair_dir).unwrap();
-    let dev_bin = pair_dir.join("wavical-shell-dev.exe");
-    let disguised = pair_dir.join("wavical-shell.exe");
+    let exe_suffix = std::env::consts::EXE_SUFFIX;
+    let dev_bin = pair_dir.join(format!("wavical-shell-dev{exe_suffix}"));
+    let disguised = pair_dir.join(format!("wavical-shell{exe_suffix}"));
     fs::write(&dev_bin, b"identical-dev-bytes").unwrap();
     fs::write(&disguised, b"identical-dev-bytes").unwrap();
     assert!(ensure_production_shell_binary(&disguised).is_err());
@@ -287,7 +288,7 @@ fn test_package_produces_verified_portable_and_update_zips_and_roundtrips() {
         .join("updater")
         .join("versions")
         .join("1.2.3")
-        .join("pkg-demo-shell.exe");
+        .join(format!("pkg-demo-shell{}", std::env::consts::EXE_SUFFIX));
     let packaged_hash = ensure_production_shell_binary(&packaged_shell).unwrap();
     let repo_dev_shell = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
@@ -718,6 +719,8 @@ fn test_package_refuses_excluded_files_in_dist() {
     }
 }
 
+// Launcher self-replacement is Windows-only.
+#[cfg(windows)]
 #[test]
 fn test_launcher_in_update_payload_and_end_to_end_self_update() {
     use wavical_launcher::{

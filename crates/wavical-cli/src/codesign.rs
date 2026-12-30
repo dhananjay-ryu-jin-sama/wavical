@@ -4,8 +4,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use serde::Deserialize;
-
 use crate::CliError;
 
 /// Default RFC 3161 timestamp authority URL (DigiCert SHA-256 TSA).
@@ -47,7 +45,8 @@ pub struct SignatureInfo {
     pub timestamp: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[cfg(windows)]
+#[derive(Debug, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PsSigJson {
     status: String,

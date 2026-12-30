@@ -62,8 +62,11 @@ jobs:
       - name: Fetch Cargo dependencies for offline supply-chain tests
         run: cargo fetch --locked
 
+      - name: Fetch cargo-deny advisory database for offline supply-chain tests
+        run: cargo deny fetch
+
       - name: Run unit & property tests
-        run: cargo test --workspace
+        run: cargo test --workspace --no-fail-fast
 
       - name: Run wavical-ai tests (fake engine and mock servers)
         run: cargo test -p wavical-ai
