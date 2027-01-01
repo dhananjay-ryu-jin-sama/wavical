@@ -60,6 +60,12 @@ impl MockHttpServer {
             while running_clone.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
+                        // On Windows an accepted socket inherits the listener's nonblocking mode, so a
+                        // read can fail before the request has arrived. Wait for the request instead.
+                        stream.set_nonblocking(false).unwrap();
+                        stream
+                            .set_read_timeout(Some(Duration::from_secs(5)))
+                            .unwrap();
                         let mut reader = BufReader::new(stream.try_clone().unwrap());
                         let mut request_line = String::new();
                         if reader.read_line(&mut request_line).is_err() || request_line.is_empty() {
@@ -493,7 +499,10 @@ fn test_downloader_mock_wrong_hash() {
     )
     .unwrap_err();
 
-    assert!(matches!(err, DownloadError::HashMismatch { .. }));
+    assert!(
+        matches!(err, DownloadError::HashMismatch { .. }),
+        "unexpected error: {err:?}"
+    );
     assert!(
         !target.exists(),
         "Target file must not exist on hash mismatch"
@@ -527,7 +536,10 @@ fn test_downloader_mock_wrong_size() {
     )
     .unwrap_err();
 
-    assert!(matches!(err, DownloadError::SizeMismatch { .. }));
+    assert!(
+        matches!(err, DownloadError::SizeMismatch { .. }),
+        "unexpected error: {err:?}"
+    );
     assert!(!target.exists());
     assert!(!temp.path().join("output.bin.part").exists());
 }
@@ -556,7 +568,10 @@ fn test_downloader_mock_redirect_to_off_list_host() {
     )
     .unwrap_err();
 
-    assert!(matches!(err, DownloadError::DisallowedHost(_)));
+    assert!(
+        matches!(err, DownloadError::DisallowedHost(_)),
+        "unexpected error: {err:?}"
+    );
 }
 
 #[test]
@@ -632,7 +647,10 @@ fn test_downloader_mock_part_left_with_different_content() {
     )
     .unwrap_err();
 
-    assert!(matches!(err, DownloadError::HashMismatch { .. }));
+    assert!(
+        matches!(err, DownloadError::HashMismatch { .. }),
+        "unexpected error: {err:?}"
+    );
     assert!(!target.exists(), "Target file must not exist");
     assert!(
         !part_path.exists(),
