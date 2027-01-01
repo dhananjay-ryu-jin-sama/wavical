@@ -294,6 +294,10 @@ fn f4_open_safe_and_ultra_safe_builds_write_manifest_fields_and_shell_enforces()
     // Tampered dist/wavical.allowlist.json -> shell refuses to start, exits non-zero, creates NO webview.
     // Packaged apps always use `appId` from `wavical-manifest.json` ("f4-safe-app"), ignoring `--app-id`.
     let tampered_cli_app_id = "f4-safe-tampered";
+    // Use a fresh LOCALAPPDATA: the untampered run above may already have created WebView2 data
+    // and a log for the same appId, and both must be attributable to the tampered run only.
+    let tampered_appdata = temp.path().join("localappdata-tampered");
+    fs::create_dir_all(&tampered_appdata).unwrap();
     fs::write(
         safe_dist.join("wavical.allowlist.json"),
         br#"{"version":1,"scripts":["https://evil.example.com"]}"#,
@@ -306,7 +310,7 @@ fn f4_open_safe_and_ultra_safe_builds_write_manifest_fields_and_shell_enforces()
         .arg(&safe_dist)
         .arg("--single-instance")
         .arg("false")
-        .env("LOCALAPPDATA", &local_appdata)
+        .env("LOCALAPPDATA", &tampered_appdata)
         .env("WAVICAL_HEADLESS_TEST", "1")
         .output()
         .expect("run tampered safe shell");
@@ -315,7 +319,7 @@ fn f4_open_safe_and_ultra_safe_builds_write_manifest_fields_and_shell_enforces()
         "tampered safe-mode app must exit non-zero"
     );
     assert!(
-        !local_appdata
+        !tampered_appdata
             .join("wavical")
             .join("f4-safe-app")
             .join("EBWebView")
@@ -323,7 +327,7 @@ fn f4_open_safe_and_ultra_safe_builds_write_manifest_fields_and_shell_enforces()
         "tampered safe-mode app must not create a WebView2 data directory"
     );
     assert!(
-        !local_appdata
+        !tampered_appdata
             .join("Wavical")
             .join("apps")
             .join(tampered_cli_app_id)
@@ -331,7 +335,7 @@ fn f4_open_safe_and_ultra_safe_builds_write_manifest_fields_and_shell_enforces()
         "packaged app must ignore --app-id CLI override and log under manifest appId"
     );
     let tampered_log = fs::read_to_string(
-        local_appdata
+        tampered_appdata
             .join("Wavical")
             .join("apps")
             .join("f4-safe-app")

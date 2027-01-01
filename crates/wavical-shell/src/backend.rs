@@ -270,6 +270,24 @@ impl Drop for BackendProcess {
     }
 }
 
+/// Build a unique, unguessable IPC pipe name: `wavical-backend-<appId>-<128-bit random hex>`.
+///
+/// A clock-based name is not enough: two backends started in the same clock tick collide, and
+/// another local process could predict the name.
+fn generate_backend_pipe_name(app_id: &str) -> Result<String, BackendError> {
+    use std::fmt::Write;
+
+    let mut random = [0u8; 16];
+    getrandom::fill(&mut random).map_err(|e| {
+        BackendError::PipeCreationError(format!("failed to generate pipe name: {e}"))
+    })?;
+    let mut name = format!("wavical-backend-{app_id}-");
+    for byte in random {
+        let _ = write!(name, "{byte:02x}");
+    }
+    Ok(name)
+}
+
 /// Locate a binary on the host PATH.
 pub fn find_in_path(executable_name: &str) -> Option<PathBuf> {
     if let Ok(paths) = std::env::var("PATH") {
@@ -553,15 +571,7 @@ impl BackendLauncher {
         }
 
         // 2. Setup isolated Named Pipe server
-        let token: String = {
-            use std::time::SystemTime;
-            let nanos = SystemTime::now()
-                .duration_since(SystemTime::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos();
-            format!("{:x}", nanos)
-        };
-        let pipe_name = format!("wavical-backend-{}-{}", config.app_id, token);
+        let pipe_name = generate_backend_pipe_name(&config.app_id)?;
         let ns_name = pipe_name
             .clone()
             .to_ns_name::<GenericNamespaced>()
@@ -1340,5 +1350,36 @@ pub fn clear_global_backend_service() {
         && let Some(service) = lock.take()
     {
         service.stop();
+    }
+}
+
+#[cfg(test)]
+mod pipe_name_tests {
+    use super::*;
+
+    #[test]
+    fn backend_pipe_names_are_random_and_unique_when_generated_in_parallel() {
+        let handles: Vec<_> = (0..16)
+            .map(|_| {
+                std::thread::spawn(|| {
+                    (0..250)
+                        .map(|_| generate_backend_pipe_name("test-app").expect("pipe name"))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+
+        let mut seen = HashSet::new();
+        for handle in handles {
+            for name in handle.join().expect("worker") {
+                let token = name
+                    .strip_prefix("wavical-backend-test-app-")
+                    .expect("name keeps the documented prefix");
+                assert_eq!(token.len(), 32, "token must carry 128 bits: {name}");
+                assert!(token.bytes().all(|b| b.is_ascii_hexdigit()));
+                assert!(seen.insert(name), "pipe names must never repeat");
+            }
+        }
+        assert_eq!(seen.len(), 16 * 250);
     }
 }
