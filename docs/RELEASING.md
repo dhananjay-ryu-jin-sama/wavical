@@ -18,7 +18,7 @@ Wavical follows Semantic Versioning (`MAJOR.MINOR.PATCH`):
 
 Canary releases are built by [`.github/workflows/release-canary.yml`](../.github/workflows/release-canary.yml):
 
-1. Triggered automatically on push to `main`, or manually via **Actions -> Release Canary -> Run workflow** (with `dry_run` defaulting to `true`).
+1. Triggered manually only, via **Actions -> Release Canary -> Run workflow** (with `dry_run` defaulting to `true`). Pushing to `main` never publishes anything.
 2. The `verify` job runs the full verification gate before any artifact is built:
    - `cargo fmt --all --check`
    - `cargo clippy --workspace -- -D warnings`
@@ -28,7 +28,7 @@ Canary releases are built by [`.github/workflows/release-canary.yml`](../.github
    - Supply-chain & updater/hardening tests (`runtime_tests`, `signer_tests`, `updater_tests`, `hardening_tests`)
    - `cargo audit` and `cargo deny check`
 3. The `build-and-sign-canary` job compiles release binaries (`wavical.exe`, `wca.exe`, `wavical-shell.exe`), packages `wavical-v<version>-windows-x86_64.zip`, computes `SHA256SUMS.txt`, builds and signs `manifest.json` (`manifest.json.sig`), and verifies the signature.
-4. When `dry_run` is `false` (on `push` to `main` unless `vars.RELEASE_DRY_RUN == 'true'`), the workflow generates a Sigstore build provenance attestation (`actions/attest-build-provenance`) and publishes a GitHub **pre-release**.
+4. When `dry_run` is `false`, the workflow generates a Sigstore build provenance attestation (`actions/attest-build-provenance`) and publishes a GitHub **pre-release**.
 
 ### Dry-Run Mode
 - Set repository variable `RELEASE_DRY_RUN=true` or trigger `workflow_dispatch` with `dry_run: true`.

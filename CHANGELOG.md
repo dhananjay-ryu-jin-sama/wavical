@@ -10,6 +10,16 @@
 - **npm launcher distribution:** `scripts/prepack.js` builds `wavical-launcher.exe` in its own `cargo build --release --locked` default-features invocation, copies it to `bin/`, and records it in `bin/checksums.txt`; `scripts/verify-package.js` verifies `wavical-launcher.exe --version`, commit parity, and `wavical package --help`.
 - **Benchmark & Attack Bench:** Neutral `FieldNote` reference app (`benchmarks/reference-app/`) across Wavical, Electron `45.7.0`, and Tauri `2.13.1` with `benchmarks/run.ps1`, `docs/BENCHMARK.md`, `docs/PACKAGING.md`, `scripts/e2e-phase5-vm.ps1`, and `scripts/attack-bench-phase5.ps1`.
 
+### Security
+- **App origin can no longer be answered by the network:** WebView2 can miss intercepting a request (seen for the first request after a denied popup) and send it to port 80 on the local PC, where another program could answer as the app. Every network mode now blocks the app's own host name from resolving, so a missed request fails instead.
+- **Backend pipe names are random:** The private backend pipe name now uses 128 random bits instead of the current time, so it can't be guessed and two backends starting together can't clash.
+- **`zbus` updated to 5.19.3** (RUSTSEC-2026-0724, RUSTSEC-2026-0752; Linux-only dependency).
+
+### Fixed
+- **Installer and uninstaller close a running app reliably:** They wait for the app to exit and stop before changing any file if it can't be closed.
+- **Second launch never hangs:** If the first copy is frozen, the second one shows a "not responding" message and exits.
+- **No Visual C++ runtime needed:** Wavical executables are statically linked.
+
 ## [1.2.2] - 2026-12-01
 
 ### Fixed

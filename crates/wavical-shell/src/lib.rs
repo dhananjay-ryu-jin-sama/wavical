@@ -2566,7 +2566,21 @@ mod tests {
 
     #[test]
     fn test_protocol_rejection_never_leaks_internal_paths_or_error_text() {
-        let root = PathBuf::from("examples/hello");
+        // A real root with a real file just outside it. With a root that does not exist, every
+        // request is rejected before any traversal check runs.
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("root");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("index.html"), "ok").unwrap();
+        fs::write(dir.path().join("Cargo.toml"), "secret").unwrap();
+
+        let control = Request::builder()
+            .uri("wavical://localhost/index.html")
+            .body(Vec::new())
+            .unwrap();
+        let control = handle_protocol_request(control, &root, DEFAULT_CSP, "test-win");
+        assert_eq!(control.status(), StatusCode::OK);
+
         let attack_paths = [
             "/../Cargo.toml",
             "/..%5CCargo.toml",
