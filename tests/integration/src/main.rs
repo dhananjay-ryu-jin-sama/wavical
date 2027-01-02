@@ -141,12 +141,20 @@ fn main() {
         .with_devtools(true)
         .with_initialization_script(WAVICAL_INIT_SCRIPT)
         .with_custom_protocol("wavical".to_string(), move |_id, request| {
-            handle_protocol_request(
+            let asked = format!("{} {}", request.method(), request.uri());
+            let response = handle_protocol_request(
                 request,
                 &protocol_asset_root,
                 &protocol_csp,
                 &protocol_window_id,
-            )
+            );
+            // A page response with no matching line here did not come from the app.
+            println!(
+                "[protocol] {asked} -> {} ({} bytes)",
+                response.status().as_u16(),
+                response.body().len()
+            );
+            response
         })
         .with_navigation_handler(move |url| {
             handle_navigation_request(&url, &nav_allowed_origins, &nav_window_id)
@@ -297,7 +305,9 @@ fn main() {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
-                *control_flow = ControlFlow::Exit;
+                // Closed before any report arrived: that is not a pass.
+                eprintln!("[Integration Test] Window closed before the attack report arrived.");
+                process::exit(1);
             }
             _ => {}
         }

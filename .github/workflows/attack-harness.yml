@@ -1,0 +1,55 @@
+name: Attack Harness (Manual)
+
+# Runs only the attack page harness, so a failure there can be diagnosed in minutes.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  attack-harness:
+    name: Attack page harness
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+
+      - name: Build harness
+        run: cargo build --locked -p wavical-integration-tests
+
+      # A request that skips the app's handler goes to port 80 on this machine.
+      - name: Show what answers on local port 80
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Continue"
+          $PSNativeCommandUseErrorActionPreference = $false
+          $listeners = Get-NetTCPConnection -State Listen -LocalPort 80 -ErrorAction SilentlyContinue
+          if ($listeners) {
+            $listeners | ForEach-Object {
+              $name = (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName
+              Write-Output "Listening: $($_.LocalAddress):80 pid=$($_.OwningProcess) process=$name"
+            }
+          } else {
+            Write-Output "Nothing is listening on port 80."
+          }
+          Get-Service W3SVC, WAS, Apache*, nginx* -ErrorAction SilentlyContinue | Format-Table Name, Status, StartType
+          foreach ($ip in "127.0.0.1", "[::1]") {
+            Write-Output "--- http://wavical.localhost/Cargo.toml via $ip"
+            curl.exe --silent --show-error --include --max-time 10 --noproxy "*" --resolve "wavical.localhost:80:$ip" http://wavical.localhost/Cargo.toml
+            Write-Output ""
+          }
+          exit 0
+
+      - name: Run attack page integration test harness
+        run: cargo run --locked -p wavical-integration-tests

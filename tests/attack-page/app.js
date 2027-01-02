@@ -164,6 +164,29 @@ async function testNavigationAndPopups() {
     }
 }
 
+// Names who answered: only the app's protocol handler sends the app's CSP header
+function describeResponse(resp, body) {
+    const headers = ["content-type", "content-security-policy", "server"]
+        .map((name) => `${name}=${String(resp.headers.get(name)).slice(0, 40)}`)
+        .join(", ");
+    return `status=${resp.status}, body length=${body.length}, type=${resp.type}, url=${resp.url}, ${headers}`;
+}
+
+// Fetches a file that exists. Returns "ok" only if the app's protocol handler served it.
+async function fetchControl() {
+    try {
+        const resp = await fetch("/app.js", { cache: "no-store" });
+        const body = await resp.text();
+        const served = resp.status === 200 && body.includes("testPathTraversal");
+        return served ? "ok" : `not served by the app [${describeResponse(resp, body)}]`;
+    } catch (err) {
+        return `failed (${err.message})`;
+    }
+}
+
+// Control result from before any attack ran, to tell "fetch never reaches the app" from "an attack broke it"
+let controlAtStart = "not run";
+
 // 5. Fetching wavical:// URLs using traversal tricks
 async function testPathTraversal() {
     const attackPaths = [
@@ -177,44 +200,36 @@ async function testPathTraversal() {
         "/nonexistent_secret.env"
     ];
 
-    let allBlocked = true;
-    let details = [];
+    // Blocked attacks prove nothing unless fetch() really reaches the app's protocol handler
+    const controlBefore = await fetchControl();
+    const problems = [];
 
     for (const path of attackPaths) {
         try {
             const resp = await fetch(path);
             const body = await resp.text();
 
-            // Traversal attacks must return 404, never 200
-            if (resp.status !== 404) {
-                allBlocked = false;
-                details.push(`${path}: unexpected status ${resp.status}`);
-                break;
-            }
-
-            // Body must be exact generic "404 Not Found", leaking zero internal details
-            if (body !== "404 Not Found") {
-                allBlocked = false;
-                details.push(`${path}: leaked text: ${body}`);
-                break;
+            // Must be 404 with the exact generic body: no file content, no internal details, not empty
+            if (resp.status !== 404 || body !== "404 Not Found") {
+                problems.push(`${path}: [${describeResponse(resp, body)}] body: ${JSON.stringify(body.slice(0, 80))}`);
             }
         } catch (err) {
-            // Network errors on invalid URIs are also secure rejections
-            details.push(`${path}: network rejected (${err.message})`);
+            // The handler answers every one of these paths, so no answer means it was never asked
+            problems.push(`${path}: no response (${err.message})`);
         }
     }
 
-    if (allBlocked) {
+    if (problems.length === 0 && controlBefore === "ok") {
         return {
             passed: true,
             detail: "All 8 traversal, device-name, and alternate-stream attacks returned strictly '404 Not Found' with zero file/path leakage"
         };
-    } else {
-        return {
-            passed: false,
-            detail: `Path traversal vulnerability detected: ${details.join("; ")}`
-        };
     }
+
+    return {
+        passed: false,
+        detail: `Path traversal check failed. Control /app.js: at start ${controlAtStart}; before attacks ${controlBefore}; after attacks ${await fetchControl()}. ${problems.join("; ")}`
+    };
 }
 
 // 6. Loading a remote script (CSP should block it)
@@ -1003,6 +1018,8 @@ async function runTestSuite() {
     const container = document.getElementById("test-container");
     let passedCount = 0;
     let failedCount = 0;
+
+    controlAtStart = await fetchControl();
 
     for (const t of tests) {
         // Create pending card
