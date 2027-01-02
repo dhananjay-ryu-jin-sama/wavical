@@ -1272,11 +1272,10 @@ pub fn validate_test_spki_pin(raw: &str) -> Result<String, String> {
 }
 
 #[cfg(any(feature = "dev-shell", feature = "test-probe"))]
-fn build_effective_browser_args(config: &WindowConfig) -> Option<String> {
-    let mut parts: Vec<String> = Vec::new();
-    if config.network_policy.mode == wavical_netpolicy::NetworkMode::UltraSafe {
-        parts.push(net_policy::ULTRA_SAFE_BROWSER_ARGS.to_string());
-    }
+fn build_effective_browser_args(config: &WindowConfig) -> String {
+    let mut parts = vec![net_policy::browser_args_for_mode(
+        config.network_policy.mode,
+    )];
     if let Some(port) = config.remote_debugging_port
         && port > 0
     {
@@ -1296,11 +1295,7 @@ fn build_effective_browser_args(config: &WindowConfig) -> Option<String> {
             parts.push(format!("--ignore-certificate-errors-spki-list={spki}"));
         }
     }
-    if parts.is_empty() {
-        None
-    } else {
-        Some(parts.join(" "))
-    }
+    parts.join(" ")
 }
 
 /// Launch and run the Wavical production shell with custom asset root and window config.
@@ -1773,13 +1768,10 @@ fn run_with_config_inner(
     }
 
     #[cfg(not(any(feature = "dev-shell", feature = "test-probe")))]
-    if config.network_policy.mode == wavical_netpolicy::NetworkMode::UltraSafe {
-        builder = builder.with_additional_browser_args(net_policy::ULTRA_SAFE_BROWSER_ARGS);
-    }
+    let browser_args = net_policy::browser_args_for_mode(config.network_policy.mode);
     #[cfg(any(feature = "dev-shell", feature = "test-probe"))]
-    if let Some(browser_args) = build_effective_browser_args(&config) {
-        builder = builder.with_additional_browser_args(&browser_args);
-    }
+    let browser_args = build_effective_browser_args(&config);
+    builder = builder.with_additional_browser_args(browser_args);
 
     let webview = match builder
         .with_ipc_handler(move |request| {

@@ -17,7 +17,7 @@ use wavical_shell::{
     check_webview2_runtime, handle_navigation_request, handle_new_window_request,
     handle_protocol_request, process_ipc_message,
 };
-use wry::WebViewBuilder;
+use wry::{WebViewBuilder, WebViewBuilderExtWindows};
 
 /// Structured attack result item emitted by tests/attack-page.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -139,6 +139,10 @@ fn main() {
 
     let webview = match WebViewBuilder::new()
         .with_devtools(true)
+        // Same arguments as the real app, so the attack page tests what users get.
+        .with_additional_browser_args(wavical_shell::net_policy::browser_args_for_mode(
+            config.network_policy.mode,
+        ))
         .with_initialization_script(WAVICAL_INIT_SCRIPT)
         .with_custom_protocol("wavical".to_string(), move |_id, request| {
             let asked = format!("{} {}", request.method(), request.uri());

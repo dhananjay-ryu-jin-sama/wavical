@@ -48,6 +48,30 @@ pub const HEADER_DNS_PREFETCH_CONTROL: &str = "X-DNS-Prefetch-Control";
 /// Preserves `wry`'s default disabled features (`msWebOOUI,msPdfOOUI,msSmartScreenProtection`).
 pub const ULTRA_SAFE_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,OptimizationHints,NetworkTimeServiceQuerying --dns-prefetch-disable";
 
+/// WebView2 browser arguments for every mode except `ultra-safe`. Same as `wry`'s own defaults,
+/// which are lost as soon as any custom argument is passed.
+pub const DEFAULT_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
+
+/// Stops the app's own origin from ever being answered by the network.
+///
+/// The app is served from `http://wavical.localhost` by intercepting requests inside WebView2.
+/// WebView2 can miss a request (seen right after a denied popup). Without this rule such a request
+/// goes to port 80 on this PC, where any local program could answer as the app's trusted origin.
+/// With it, the name never resolves and the request fails instead. Intercepted requests never
+/// need name resolution, so they are not affected.
+pub const APP_ORIGIN_NEVER_ON_NETWORK_ARG: &str =
+    "--host-resolver-rules=\"MAP wavical.localhost ~NOTFOUND\"";
+
+/// Full WebView2 browser arguments for a network mode. Every webview must use this.
+pub fn browser_args_for_mode(mode: NetworkMode) -> String {
+    let base = if mode == NetworkMode::UltraSafe {
+        ULTRA_SAFE_BROWSER_ARGS
+    } else {
+        DEFAULT_BROWSER_ARGS
+    };
+    format!("{base} {APP_ORIGIN_NEVER_ON_NETWORK_ARG}")
+}
+
 /// Errors returned when validating/opening an external URL in the system browser.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum OpenExternalError {

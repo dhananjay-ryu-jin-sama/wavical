@@ -71,6 +71,7 @@ Wavical enforces a strict two-tier security model with a clear isolation boundar
 
 ### D. Shell-Level Security Controls (`wavical-shell`)
 - **Origin Verification**: Every IPC request's URI origin is checked against `WindowConfig.allowed_origins`. Messages from iframes or unauthorized origins are dropped immediately.
+- **App Origin Never on the Network**: WebView2 can miss intercepting a request (observed for the first request after a denied popup). Every network mode passes `--host-resolver-rules="MAP wavical.localhost ~NOTFOUND"`, so a missed request fails instead of reaching a local program on port 80 that could answer as the app origin. Pages should retry a failed asset `fetch()` made right after a denied popup.
 - **Navigation Guard**: Top-level navigations are intercepted; only URLs matching the application origin allowlist are permitted. External sites are denied.
 - **Popup & New-Window Blocking**: Intercepts `window.open()` and popup requests, returning `NewWindowResponse::Deny` by default.
 - **Content-Security-Policy (CSP)**: Injected on every protocol response (default: `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self';`). Zero inline scripts (`'unsafe-inline'`) required.

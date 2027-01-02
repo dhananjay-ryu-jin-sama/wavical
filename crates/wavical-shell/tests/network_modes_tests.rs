@@ -14,10 +14,10 @@ use wavical_netpolicy::limits::{
 use wavical_netpolicy::origin::extract_origin;
 use wavical_protocol::HEADER_NOSNIFF;
 use wavical_shell::net_policy::{
-    BlockRecorder, HEADER_DNS_PREFETCH_CONTROL, OpenExternalError, OpenExternalRateLimiter,
-    ShellNetworkPolicy, ULTRA_SAFE_BROWSER_ARGS, authorize_bridge_request,
-    handle_navigation_with_policy, handle_protocol_request_with_policy, open_external_validated,
-    resolve_shell_network_policy,
+    APP_ORIGIN_NEVER_ON_NETWORK_ARG, BlockRecorder, HEADER_DNS_PREFETCH_CONTROL, OpenExternalError,
+    OpenExternalRateLimiter, ShellNetworkPolicy, ULTRA_SAFE_BROWSER_ARGS, authorize_bridge_request,
+    browser_args_for_mode, handle_navigation_with_policy, handle_protocol_request_with_policy,
+    open_external_validated, resolve_shell_network_policy,
 };
 use wavical_shell::{DEFAULT_CSP, HEADER_CSP, WAVICAL_INIT_SCRIPT};
 use wry::http::{Request, StatusCode, Uri};
@@ -196,6 +196,30 @@ fn ultra_safe_csp_unchanged_and_leak_channels_closed() {
     assert!(ULTRA_SAFE_BROWSER_ARGS.contains("OptimizationHints"));
     assert!(ULTRA_SAFE_BROWSER_ARGS.contains("NetworkTimeServiceQuerying"));
     assert!(ULTRA_SAFE_BROWSER_ARGS.contains("msWebOOUI,msPdfOOUI,msSmartScreenProtection"));
+}
+
+#[test]
+fn every_network_mode_keeps_the_app_origin_off_the_network() {
+    assert_eq!(
+        APP_ORIGIN_NEVER_ON_NETWORK_ARG,
+        "--host-resolver-rules=\"MAP wavical.localhost ~NOTFOUND\""
+    );
+    for mode in [NetworkMode::Open, NetworkMode::Safe, NetworkMode::UltraSafe] {
+        let args = browser_args_for_mode(mode);
+        assert!(args.contains(APP_ORIGIN_NEVER_ON_NETWORK_ARG), "{mode:?}");
+        assert!(
+            args.contains("msWebOOUI,msPdfOOUI,msSmartScreenProtection"),
+            "{mode:?}"
+        );
+        // Chromium keeps only the last of a repeated switch, so each must appear once.
+        assert_eq!(args.matches("--disable-features=").count(), 1, "{mode:?}");
+        assert_eq!(
+            args.matches("--host-resolver-rules=").count(),
+            1,
+            "{mode:?}"
+        );
+    }
+    assert!(browser_args_for_mode(NetworkMode::UltraSafe).contains("--dns-prefetch-disable"));
 }
 
 #[test]

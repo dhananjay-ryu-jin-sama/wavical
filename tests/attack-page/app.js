@@ -184,6 +184,20 @@ async function fetchControl() {
     }
 }
 
+// WebView2 can miss a request right after a denied popup. A missed request must fail. It must never
+// be answered by another program on this PC, so a foreign answer ends the wait and fails the test.
+async function waitUntilAppAnswers() {
+    let missed = 0;
+    for (;;) {
+        const result = await fetchControl();
+        if (!result.startsWith("failed") || missed >= 20) {
+            return { result, missed };
+        }
+        missed += 1;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+}
+
 // Control result from before any attack ran, to tell "fetch never reaches the app" from "an attack broke it"
 let controlAtStart = "not run";
 
@@ -201,7 +215,7 @@ async function testPathTraversal() {
     ];
 
     // Blocked attacks prove nothing unless fetch() really reaches the app's protocol handler
-    const controlBefore = await fetchControl();
+    const { result: controlBefore, missed } = await waitUntilAppAnswers();
     const problems = [];
 
     for (const path of attackPaths) {
@@ -222,7 +236,8 @@ async function testPathTraversal() {
     if (problems.length === 0 && controlBefore === "ok") {
         return {
             passed: true,
-            detail: "All 8 traversal, device-name, and alternate-stream attacks returned strictly '404 Not Found' with zero file/path leakage"
+            detail: "All 8 traversal, device-name, and alternate-stream attacks returned strictly '404 Not Found' with zero file/path leakage" +
+                ` (requests missed after the denied popup, all failed closed: ${missed})`
         };
     }
 
